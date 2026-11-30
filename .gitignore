@@ -1,0 +1,19 @@
+# Build output
+.gradle/
+.kotlin/
+build/
+*/build/
+dist/
+
+# IDE and OS
+.idea/
+*.iml
+.DS_Store
+
+# Secrets: never commit these
+local.properties
+keystore.properties
+keys/
+*.jks
+*.keystore
+google-services.json

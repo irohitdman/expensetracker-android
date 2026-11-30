@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Status-bar icon: the Kharcha category ring in one colour (ring geometry from BRAND.md, scaled to 24dp). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="100" android:viewportHeight="100">
+    <path android:pathData="M50.00 21.00A29 29 0 0 1 71.48 69.48" android:strokeColor="#FFFFFFFF" android:strokeWidth="22"/>
+    <path android:pathData="M67.05 73.46A29 29 0 0 1 30.56 71.52" android:strokeColor="#FFFFFFFF" android:strokeWidth="22"/>
+    <path android:pathData="M26.54 67.05A29 29 0 0 1 23.53 38.16" android:strokeColor="#FFFFFFFF" android:strokeWidth="22"/>
+    <path android:pathData="M26.54 32.95A29 29 0 0 1 44.02 21.62" android:strokeColor="#FFFFFFFF" android:strokeWidth="22"/>
+</vector>

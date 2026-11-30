@@ -1,0 +1,204 @@
+# Synthetic Indian bank / UPI / card SMS written to match common real formats.
+# Real masked samples go in samples/*.sms at the project root and use the same format.
+#
+# Each case: "### name", then "sender:", "received:" (ISO local time), "body:" (may run onto
+# following lines until "expect:"), then "expect:" with space-separated key=value pairs.
+# Keys: kind (TRANSACTION|IGNORED|UNPARSED), reason, amount, direction, last4, counterparty,
+# vpa, ref, channel, instrument, balance, limit, date (yyyy-MM-ddTHH:mm), refund, ccbill.
+# Values with spaces use quotes: counterparty="RAMESH KUMAR".
+
+### hdfc-upi-debit-vpa
+sender: VM-HDFCBK
+received: 2026-10-27T13:45
+body: Rs.250.00 debited from A/c XX1234 on 27-10-26 to VPA zomato@hdfcbank. UPI Ref 430112345678. Not you? Call 18002586161
+expect: kind=TRANSACTION amount=250.00 direction=DEBIT last4=1234 vpa=zomato@hdfcbank counterparty=Zomato ref=430112345678 channel=UPI instrument=ACCOUNT date=2026-10-27T13:45
+
+### hdfc-upi-sent-multiline
+sender: AD-HDFCBK-S
+received: 2026-10-27T08:12
+body: Sent Rs.40.00
+From HDFC Bank A/C *1234
+To RAMESH KUMAR
+On 27/10/26
+Ref 430198765432
+Not You?
+Call 18002586161/SMS BLOCK UPI to 7308080808
+expect: kind=TRANSACTION amount=40.00 direction=DEBIT last4=1234 counterparty="RAMESH KUMAR" ref=430198765432 channel=UPI
+
+### icici-card-spent
+sender: JD-ICICIT
+received: 2026-10-27T19:02
+body: INR 1,499.00 spent on ICICI Bank Card XX5678 on 27-Oct-26 at AMAZON PAY. Avl Lmt: INR 48,000.00. If not you, call 1800 2662/SMS BLOCK 5678 to 9215676766
+expect: kind=TRANSACTION amount=1499.00 direction=DEBIT last4=5678 counterparty="AMAZON PAY" channel=CARD instrument=CREDIT_CARD limit=48000.00
+
+### icici-upi-debit-credited-merchant
+sender: VK-ICICIB
+received: 2026-10-26T21:30
+body: ICICI Bank Acct XX123 debited for Rs 349.00 on 26-Oct-26; SWIGGY credited. UPI:430155554444. Call 18002662 for dispute. SMS BLOCK 123 to 9215676766.
+expect: kind=TRANSACTION amount=349.00 direction=DEBIT last4=123 counterparty=SWIGGY ref=430155554444 channel=UPI
+
+### hdfc-credit-upi-from-person
+sender: VM-HDFCBK
+received: 2026-10-27T10:00
+body: Your A/c XX1234 is credited with Rs.5000.00 on 27-10-26 by UPI from PRIYA S. Avl Bal Rs 12,340.50
+expect: kind=TRANSACTION amount=5000.00 direction=CREDIT last4=1234 counterparty="PRIYA S" balance=12340.50 channel=UPI
+
+### hdfc-credit-alert-vpa
+sender: BZ-HDFCBK
+received: 2026-10-25T09:15
+body: Credit Alert!
+Rs.1200.00 credited to HDFC Bank A/c XX1234 on 25-10-26 from VPA priya.s@okicici (UPI 430177778888)
+expect: kind=TRANSACTION amount=1200.00 direction=CREDIT last4=1234 vpa=priya.s@okicici counterparty="Priya S" ref=430177778888
+
+### sbi-upi-debit
+sender: AD-SBIUPI
+received: 2026-10-27T12:01
+body: Dear UPI user A/C X4321 debited by 120.0 on date 27Oct26 trf to UBER INDIA Refno 430122223333. If not u? call 1800111109. -SBI
+expect: kind=TRANSACTION amount=120.00 direction=DEBIT last4=4321 counterparty="UBER INDIA" ref=430122223333 channel=UPI
+
+### sbi-upi-credit
+sender: CP-SBIUPI-S
+received: 2026-10-27T15:40
+body: Dear SBI UPI User, ur A/cX4321 credited by Rs500 on 27Oct26 by  (Ref no 430133334444)
+expect: kind=TRANSACTION amount=500.00 direction=CREDIT last4=4321 ref=430133334444
+
+### axis-upi-debit-multiline
+sender: AX-AXISBK
+received: 2026-10-27T13:45
+body: INR 89.00 debited
+A/c no. XX9876
+27-10-26, 13:44:10
+UPI/P2M/430166667777/BLINKIT
+Not you? SMS BLOCKUPI Cust ID to 919951860002
+Axis Bank
+expect: kind=TRANSACTION amount=89.00 direction=DEBIT last4=9876 counterparty=BLINKIT ref=430166667777 channel=UPI date=2026-10-27T13:44
+
+### axis-upi-credit-p2a
+sender: AX-AXISBK-T
+received: 2026-10-01T10:01
+body: INR 85,000.00 credited
+A/c no. XX9876
+01-10-26, 10:00:01 IST
+NEFT/AXISP00012345/ACME TECHNOLOGIES PVT LTD
+Axis Bank
+expect: kind=TRANSACTION amount=85000.00 direction=CREDIT last4=9876 channel=BANK_TRANSFER
+
+### kotak-upi-sent
+sender: VM-KOTAKB
+received: 2026-10-27T09:05
+body: Sent Rs.30.00 from Kotak Bank AC X5555 to paytmqr281005050101@paytm on 27-10-26.UPI Ref 430188889999. Not you, https://kotak.com/KBANKT/Fraud
+expect: kind=TRANSACTION amount=30.00 direction=DEBIT last4=5555 vpa=paytmqr281005050101@paytm ref=430188889999 channel=UPI
+
+### kotak-received
+sender: VM-KOTAKB
+received: 2026-10-27T18:20
+body: Received Rs.750.00 in your Kotak Bank AC X5555 from rahul.m@ybl on 27-10-26.UPI Ref:430199990000.
+expect: kind=TRANSACTION amount=750.00 direction=CREDIT last4=5555 vpa=rahul.m@ybl counterparty="Rahul M" ref=430199990000
+
+### atm-withdrawal
+sender: VM-HDFCBK
+received: 2026-10-20T11:00
+body: Rs.2000.00 withdrawn at ATM S1AW0123 from A/c XX1234 on 20-10-26 11:00:12. Avl Bal Rs 8,000.00
+expect: kind=TRANSACTION amount=2000.00 direction=DEBIT channel=ATM last4=1234 balance=8000.00
+
+### card-bill-payment-received
+sender: JD-ICICIT
+received: 2026-10-10T16:00
+body: Dear Customer, Payment of INR 15,000.00 has been received towards your ICICI Bank Credit Card XX5678 on 10-Oct-26. Thank you.
+expect: kind=TRANSACTION amount=15000.00 direction=CREDIT instrument=CREDIT_CARD ccbill=true
+
+### card-bill-paid-via-cred
+sender: VM-HDFCBK
+received: 2026-10-10T15:58
+body: Rs.15000.00 debited from A/c XX1234 on 10-10-26 to VPA cred.club@axisb. UPI Ref 430100001111.
+expect: kind=TRANSACTION amount=15000.00 direction=DEBIT ccbill=true
+
+### refund-credit
+sender: VM-HDFCBK
+received: 2026-10-22T12:00
+body: Refund of Rs.499.00 from AMAZON has been credited to your A/c XX1234 on 22-10-26. Ref 430122220000
+expect: kind=TRANSACTION amount=499.00 direction=CREDIT refund=true counterparty=AMAZON
+
+### nach-emi
+sender: VM-HDFCBK
+received: 2026-10-05T07:00
+body: Rs.12,500.00 debited from A/c XX1234 on 05-10-26 towards NACH-DR BAJAJ FINANCE LTD. Avl Bal Rs 40,210.00
+expect: kind=TRANSACTION amount=12500.00 direction=DEBIT channel=AUTO_DEBIT balance=40210.00
+
+### otp-ignored
+sender: VM-HDFCBK
+received: 2026-10-27T13:44
+body: 482913 is the OTP for txn of INR 1,499.00 at AMAZON on HDFC Bank card ending 5678. Valid for 5 mins. Do not share it with anyone.
+expect: kind=IGNORED reason=OTP
+
+### otp-ignored-icici
+sender: JD-ICICIT
+received: 2026-10-27T13:44
+body: Your OTP is 667788 for transaction of INR 2,000.00 on ICICI Bank Card XX5678. Never share OTP.
+expect: kind=IGNORED reason=OTP
+
+### promo-loan
+sender: VM-HDFCBK
+received: 2026-10-27T11:00
+body: Congratulations! You are pre-approved for a Personal Loan of up to Rs.5,00,000. Apply now: hdfc.bank/pl T&C apply
+expect: kind=IGNORED reason=PROMOTIONAL
+
+### reminder-will-be-debited
+sender: VM-HDFCBK
+received: 2026-10-27T09:00
+body: Rs.499.00 will be debited from your A/c XX1234 on 29-10-26 towards NETFLIX via e-mandate. To cancel, visit...
+expect: kind=IGNORED reason=REMINDER_OR_MANDATE
+
+### cc-statement-due
+sender: JD-ICICIT
+received: 2026-10-15T09:00
+body: Statement for ICICI Bank Credit Card XX5678: Total Amt Due INR 23,456.00, Min Amt Due INR 1,200.00. Pay by 02-Nov-26.
+expect: kind=IGNORED reason=REMINDER_OR_MANDATE
+
+### failed-txn
+sender: VM-HDFCBK
+received: 2026-10-27T14:00
+body: Your UPI transaction of Rs.250.00 to zomato@hdfcbank has failed. Amount if debited will be refunded in 3-5 days.
+expect: kind=IGNORED reason=FAILED_OR_DECLINED
+
+### collect-request
+sender: VM-HDFCBK
+received: 2026-10-27T14:00
+body: RAJ has requested money from you Rs.300.00 on UPI. Approve or decline in your UPI app.
+expect: kind=IGNORED reason=REMINDER_OR_MANDATE
+
+### balance-info
+sender: VM-HDFCBK
+received: 2026-10-27T14:00
+body: Available Bal in HDFC Bank A/c XX1234 as on 27-OCT-26 is INR 12,340.50. Cheques are subject to clearing.
+expect: kind=IGNORED reason=BALANCE_OR_STATEMENT
+
+### personal-number-ignored
+sender: +919812345678
+received: 2026-10-27T14:00
+body: Sent you Rs 500 for dinner
+expect: kind=IGNORED reason=NOT_FINANCIAL_SENDER
+
+### unknown-sender-strong
+sender: VM-XYZBNK
+received: 2026-10-27T14:00
+body: Rs 650.00 debited from a/c XX2222 on 27-10-26 to VPA dmart@ybl. UPI Ref 430155556666
+expect: kind=TRANSACTION amount=650.00 direction=DEBIT last4=2222 vpa=dmart@ybl
+
+### debit-card-pos
+sender: VM-SBIINB
+received: 2026-10-24T20:15
+body: Your A/C XXXXX4321 has a debit by transfer of Rs 1,250.00 on 24/10/26 using Debit Card at RELIANCE SMART. Avl Bal Rs 23,100.00
+expect: kind=TRANSACTION amount=1250.00 direction=DEBIT last4=4321 counterparty="RELIANCE SMART" instrument=DEBIT_CARD channel=CARD balance=23100.00
+
+### wallet-paid
+sender: VM-PAYTMW
+received: 2026-10-27T08:00
+body: Paid Rs.25 to Chai Point from Paytm Wallet. Ref: 34567891234. Updated Balance: Rs 120.50
+expect: kind=TRANSACTION amount=25.00 direction=DEBIT counterparty="Chai Point" instrument=WALLET ref=34567891234
+
+### card-merchant-starting-like-a-month
+sender: JD-ICICIT
+received: 2026-10-18T15:31
+body: INR 1,899.00 spent on ICICI Bank Card XX5678 on 18-10-26 15:30 at DECATHLON. Avl Lmt: INR 1,12,000.00.
+expect: kind=TRANSACTION amount=1899.00 counterparty=DECATHLON date=2026-10-18T15:30

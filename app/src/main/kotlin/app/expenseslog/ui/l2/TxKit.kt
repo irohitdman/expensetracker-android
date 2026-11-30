@@ -1,0 +1,150 @@
+package app.expenseslog.ui.l2
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import app.expenseslog.ui.Catalog
+import app.expenseslog.ui.canvas.T
+import app.expenseslog.ui.kit.catColor
+import app.expenseslog.ui.kit.catSoft
+import app.expenseslog.ui.kit.iconVector
+
+/*
+ * The one skeleton shared by Add (6.2), Check this spend (5.5) and Transaction (7.3): a grey card that
+ * leads with the category pill, then the amount with its pencil and the date pill; plain rows below
+ * (Title, Paid with, Note), then Always use this, the original SMS, and two buttons at the bottom.
+ */
+
+/** Pushed-screen header: × or back, then the title at 22/600 with an optional summary under it. */
+@Composable
+fun L2Header(title: String, sub: String?, close: Boolean, onBack: () -> Unit, right: (@Composable () -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        L2RoundButton(if (close) L2I.close else L2I.back, if (close) "Close" else "Back", onClick = onBack)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            T(title, 22, 600, L2.ink, ls = -0.02f, lh = 1.15f, maxLines = 1)
+            if (sub != null) T(sub, 13, 400, L2.t3, maxLines = 1)
+        }
+        right?.invoke()
+    }
+}
+
+/** The grey (or tinted) hero card. */
+@Composable
+fun TxHero(tint: Color = L2.grey, content: @Composable ColumnScope.() -> Unit) =
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(32.dp)).background(tint).padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp), content = content)
+
+/** Category pill: dashed "Pick a category" while empty, else the category's icon and "Food › Ordering in". */
+@Composable
+fun CatPill(cat: String?, sub: String?, placeholder: String = "Pick a category", onClick: () -> Unit) {
+    if (cat == null) {
+        Row(Modifier.height(40.dp).clip(CircleShape).clickable(onClick = onClick).dashedPill().padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(L2I.grid, null, tint = L2.ink, modifier = Modifier.size(16.dp)); T(placeholder, 15, 600, L2.ink)
+        }
+    } else {
+        Row(Modifier.height(40.dp).clip(CircleShape).background(Color.White).clickable(onClick = onClick).padding(start = 6.dp, end = 12.dp)
+            .semantics { contentDescription = Catalog.label(cat, sub) + ". Change category" },
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.size(28.dp).clip(RoundedCornerShape(9.dp)).background(catSoft(cat)), contentAlignment = Alignment.Center) { Icon(iconVector(Catalog.icon(cat)), null, tint = catColor(cat), modifier = Modifier.size(15.dp)) }
+            T(Catalog.categoryName(cat) + (Catalog.subName(sub)?.let { " › $it" } ?: ""), 15, 600, L2.ink, maxLines = 1)
+            Icon(L2I.chevDown, null, tint = L2.t2, modifier = Modifier.size(15.dp))
+        }
+    }
+}
+
+private fun Modifier.dashedPill(): Modifier = this.drawBehind {
+    drawRoundRect(Color(0xFF8E95A2), cornerRadius = CornerRadius(size.height / 2), style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))))
+}
+
+/** "₹ 350" at 56 with the white pencil circle on the right. */
+@Composable
+fun TxAmount(rupees: String, color: Color = L2.ink, onEdit: (() -> Unit)?) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.Top) {
+            T("₹", 28, 500, L2.t2, modifier = Modifier.padding(top = 7.dp, end = 4.dp))
+            T(rupees, 56, 600, color, ls = -0.04f, num = true, lh = 1.02f, maxLines = 1)
+        }
+        if (onEdit != null) Box(Modifier.size(44.dp).clip(CircleShape).background(Color.White).clickable(onClick = onEdit).semantics { contentDescription = "Edit the amount" }, contentAlignment = Alignment.Center) {
+            Icon(app.expenseslog.ui.kit.L.Pencil, null, tint = L2.ink, modifier = Modifier.size(17.dp))
+        }
+    }
+}
+
+/** White date pill: calendar, "Today, 29 Oct · 8:55 AM", chevron. */
+@Composable
+fun DatePill(text: String, bg: Color = Color.White, onClick: () -> Unit) =
+    Row(Modifier.height(36.dp).clip(CircleShape).background(bg).clickable(onClick = onClick).padding(start = 12.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Icon(L2I.cal, null, tint = L2.ink, modifier = Modifier.size(14.dp)); T(text, 14, 600, L2.ink, maxLines = 1); Icon(L2I.chevDown, null, tint = L2.t2, modifier = Modifier.size(14.dp))
+    }
+
+/** A plain detail row: grey icon square, small label, value (or a grey placeholder), optional sub line. */
+@Composable
+fun FieldRow(icon: ImageVector, label: String, value: String?, placeholder: String, sub: String? = null, top: Boolean = true, extra: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
+    if (top) Box(Modifier.fillMaxWidth().height(1.dp).background(L2.line))
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(L2.iconBg), contentAlignment = Alignment.Center) { Icon(icon, null, tint = L2.ink, modifier = Modifier.size(19.dp)) }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            T(label, 13, 400, L2.t3)
+            if (value.isNullOrBlank()) T(placeholder, 16, 400, L2.t2, maxLines = 2) else T(value, 16, 500, L2.ink, maxLines = 2)
+            if (sub != null) T(sub, 13, 400, L2.t3, maxLines = 1)
+            extra?.invoke()
+        }
+        Icon(L2I.chev, null, tint = L2.t4, modifier = Modifier.align(Alignment.CenterVertically).size(16.dp))
+    }
+}
+
+/** L2 switch: 50x30, ink when on. */
+@Composable
+fun L2Switch(on: Boolean, onChange: (Boolean) -> Unit) =
+    Box(Modifier.size(50.dp, 30.dp).clip(CircleShape).background(if (on) L2.ink else Color(0xFFD5D9DF)).clickable { onChange(!on) }.padding(3.dp), contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart) {
+        Box(Modifier.size(24.dp).shadow(1.dp, CircleShape).clip(CircleShape).background(Color.White))
+    }
+
+/** "Always use this for Zomato" with a one-line reason and a switch. */
+@Composable
+fun AlwaysRow(name: String, sub: String, on: Boolean, onChange: (Boolean) -> Unit) {
+    Box(Modifier.fillMaxWidth().height(1.dp).background(L2.line))
+    Row(Modifier.fillMaxWidth().clickable { onChange(!on) }.padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) { T("Always use this for $name", 15, 600, L2.ink, maxLines = 1); T(sub, 13, 400, L2.t3, lh = 1.4f) }
+        L2Switch(on, onChange)
+    }
+}
+
+/** The original SMS, in a grey card. */
+@Composable
+fun SmsCard(from: String, body: @Composable () -> Unit) =
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(L2.grey).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { T("Original SMS · $from", 13, 600, L2.t2); body() }
+
+/** Hint line and the bottom buttons: one ink button, or grey + ink side by side. */
+@Composable
+fun TxFooter(hint: String?, secondary: String?, primary: String, enabled: Boolean, onSecondary: () -> Unit = {}, onPrimary: () -> Unit) {
+    Column(Modifier.fillMaxWidth().background(Color.White).navigationBarsPadding().padding(start = 22.dp, end = 22.dp, top = 10.dp, bottom = 22.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (hint != null) T(hint, 13, 400, L2.t2, align = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (secondary != null) L2Button(secondary, L2Btn.GREY, modifier = Modifier.weight(1f), onClick = onSecondary)
+            Box(Modifier.weight(1f).height(56.dp).clip(CircleShape).background(if (enabled) L2.ink else Color(0xFFE6E9EE)).clickable(enabled = enabled, onClick = onPrimary), contentAlignment = Alignment.Center) {
+                T(primary, 16, 600, if (enabled) Color.White else L2.t4)
+            }
+        }
+    }
+}

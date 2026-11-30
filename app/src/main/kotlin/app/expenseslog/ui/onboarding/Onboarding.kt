@@ -1,0 +1,120 @@
+package app.expenseslog.ui.onboarding
+
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import app.expenseslog.ui.kit.L
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.expenseslog.R
+import app.expenseslog.ui.kit.CatIcon
+import app.expenseslog.ui.kit.KCard
+import app.expenseslog.ui.kit.PillButton
+import app.expenseslog.ui.kit.PillStyle
+import app.expenseslog.ui.kit.RadioRow
+import app.expenseslog.ui.kit.VGap
+import app.expenseslog.ui.theme.K
+import app.expenseslog.ui.theme.KShape
+import app.expenseslog.ui.theme.KType
+
+/** Onboarding step as (step, of), drawn as the bar at the top of each set-up screen. Null on Welcome. */
+val LocalOnbProgress = androidx.compose.runtime.staticCompositionLocalOf<Pair<Int, Int>?> { null }
+/** Back from an onboarding step, when there is one. */
+val LocalOnbBack = androidx.compose.runtime.staticCompositionLocalOf<(() -> Unit)?> { null }
+
+/** The Kharcha mark in the 56px grey onboarding icon tile (L2 onboarding structure). */
+@Composable
+fun KharchaTile(size: Int = 56) {
+    Box(Modifier.size(size.dp).clip(RoundedCornerShape((size * 18f / 56f).dp)).background(Color(0xFFF1F2F4)), contentAlignment = Alignment.Center) {
+        app.expenseslog.ui.l2.KharchaMark((size * 32f / 56f).dp)
+    }
+}
+
+data class ImportState(val found: Int, val fraction: Float, val upTo: String?, val done: Boolean, val accounts: List<Pair<String, Int>>, val cats: List<Pair<String, Int>> = emptyList())
+
+/** L2 PIN pad (1.3, 1.3c), also used to choose a PIN. Keys are the grey circles of the Home header buttons. */
+@Composable
+fun PinPad(title: String, subtitle: String, error: String?, onPin: (String) -> Unit, onFingerprint: (() -> Unit)? = null, onForgot: (() -> Unit)? = null, waitLine: String? = null, fails: Int = 0, mark: Boolean = true) {
+    var pin by remember { mutableStateOf("") }
+    val waiting = waitLine != null
+    val X = app.expenseslog.ui.l2.L2
+    app.expenseslog.ui.canvas.CanvasSized { Column(Modifier.fillMaxSize().background(Color.White).statusBarsPadding().navigationBarsPadding().padding(start = 30.dp, end = 30.dp, top = 30.dp, bottom = 34.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (mark) app.expenseslog.ui.l2.KharchaMark(48.dp)
+        VGap(18.dp)
+        app.expenseslog.ui.canvas.T(title, 26, 600, X.ink, ls = -0.03f)
+        VGap(12.dp)
+        if (waiting) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp).clip(RoundedCornerShape(24.dp)).background(X.over.bg).padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.size(40.dp).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) { Icon(L.Clock, null, tint = X.over.fg, modifier = Modifier.size(19.dp)) }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    app.expenseslog.ui.canvas.T("Wrong PIN $fails times", 15, 600, X.ink)
+                    androidx.compose.material3.Text(buildAnnotatedString { append("Try again in "); withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = X.ink)) { append(waitLine!!) }; append(". The wait gets longer after more wrong tries." + if (onFingerprint != null) " Your fingerprint still works." else "") },
+                        style = KType.body.copy(fontSize = 13.sp, lineHeight = 18.sp), color = X.over.t2)
+                }
+            }
+        } else app.expenseslog.ui.canvas.T(error ?: subtitle, 14, if (error != null) 600 else 400, if (error != null) X.over.fg else X.t2, align = androidx.compose.ui.text.style.TextAlign.Center)
+        VGap(30.dp)
+        Row(Modifier.semantics { contentDescription = "${pin.length} of 4 digits entered" }, horizontalArrangement = Arrangement.spacedBy(18.dp)) { repeat(4) { i -> val on = i < pin.length && !waiting
+            Box(Modifier.size(16.dp).clip(CircleShape).background(if (on) X.ink else Color.Transparent).border(2.dp, if (on) X.ink else X.dotOff, CircleShape)) } }
+        Spacer(Modifier.weight(1f))
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf("", "0", "⌫")).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) { row.forEach { k -> Box(Modifier.weight(1f).height(66.dp).graphicsLayer { alpha = if (waiting) .38f else 1f }.clip(CircleShape)
+                    .background(if (k.isEmpty() || k == "⌫") Color.Transparent else X.grey).clickable(enabled = k.isNotEmpty() && !waiting) {
+                    when (k) { "⌫" -> pin = pin.dropLast(1); else -> if (pin.length < 4) { pin += k; if (pin.length == 4) { val p = pin; pin = ""; onPin(p) } } }
+                }, contentAlignment = Alignment.Center) {
+                    if (k == "⌫") Icon(L.Backspace, "Delete", tint = X.ink, modifier = Modifier.size(24.dp)) else if (k.isNotEmpty()) app.expenseslog.ui.canvas.T(k, 26, 500, X.ink)
+                } } }
+            }
+        }
+        VGap(18.dp)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            if (onFingerprint != null) Row(Modifier.height(44.dp).clip(CircleShape).background(X.grey).clickable(onClick = onFingerprint).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(L.Fingerprint, null, tint = X.ink, modifier = Modifier.size(18.dp)); app.expenseslog.ui.canvas.T("Use fingerprint", 14, 600, X.ink) } else Spacer(Modifier.width(1.dp))
+            if (onForgot != null) app.expenseslog.ui.canvas.T("Forgot PIN?", 14, 600, X.t2, modifier = Modifier.clip(CircleShape).clickable(onClick = onForgot).padding(horizontal = 6.dp, vertical = 12.dp))
+        }
+    } }
+}
+
+

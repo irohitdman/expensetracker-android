@@ -1,0 +1,424 @@
+package app.expenseslog.ui.kit
+
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.semantics.contentDescription
+import app.expenseslog.ui.Catalog
+import app.expenseslog.ui.theme.K
+import app.expenseslog.ui.theme.KShape
+import app.expenseslog.ui.theme.KType
+
+/** Icon names stored on categories, as the app draws them. Also the choices in "New category". */
+val IconChoices = listOf("pets", "receipt", "gift", "plane", "sparkle", "tag", "card", "phone")
+
+fun iconVector(name: String): ImageVector = when (name) {
+    "food" -> L.Restaurant
+    "transport" -> L.DirectionsCar
+    "shopping" -> L.ShoppingBag
+    "bills" -> L.Bolt
+    "fun" -> L.SmartDisplay
+    "health" -> L.FavoriteBorder
+    "home" -> L.Home
+    "personal" -> L.PersonOutline
+    "income" -> L.CallReceived
+    "transfer" -> L.SwapHoriz
+    "pets" -> L.Pets
+    "receipt" -> L.ReceiptLong
+    "gift" -> L.CardGiftcard
+    "plane" -> L.Flight
+    "sparkle" -> L.AutoAwesome
+    "tag" -> L.Sell
+    "card" -> L.CreditCard
+    "phone" -> L.PhoneAndroid
+    else -> L.QuestionMark
+}
+
+/** Soft background for a category colour (the designs pair e.g. #0E7F7C with #DBF3F2). */
+fun softOf(color: Color): Color = Color(
+    red = 1f - (1f - color.red) * 0.15f,
+    green = 1f - (1f - color.green) * 0.15f,
+    blue = 1f - (1f - color.blue) * 0.15f,
+)
+
+fun catColor(key: String): Color = if (key == "uncategorized") Color(0xFF5A6271) else Color(app.expenseslog.data.CategoryColors.display(Catalog.color(key)))
+fun catSoft(key: String): Color = if (key == "uncategorized") Color(0xFFF1F2F4) else app.expenseslog.data.CategoryColors.tint(Catalog.color(key))?.let { Color(it) } ?: softOf(catColor(key))
+/** Category colour for text (a darker shade of the Bright colour). */
+fun catText(key: String): Color = if (key == "uncategorized") Color(0xFF5A6271) else Color(app.expenseslog.data.CategoryColors.text(Catalog.color(key)))
+
+/** Lucide icon for a payment mode's icon name. */
+fun modeIconVector(icon: String): ImageVector = when (icon) {
+    "banknote" -> L.Banknote
+    "qr-code" -> L.QrCode
+    "credit-card" -> L.CreditCard
+    "landmark" -> L.Landmark
+    "wallet" -> L.Wallet
+    "repeat" -> L.Repeat
+    "gift" -> L.CardGiftcard
+    "ticket" -> L.Ticket
+    "coins" -> L.Coins
+    "smartphone" -> L.Smartphone
+    "piggy-bank" -> L.PiggyBank
+    "store" -> L.Store
+    else -> L.Wallet
+}
+
+/** 22dp ink badge with a white mode icon and a 2dp white ring. */
+@Composable
+fun ModeBadge(modeKey: String, modifier: Modifier = Modifier) {
+    val m = app.expenseslog.data.PaymentModes.byKey(modeKey)
+    Box(
+        modifier.size(22.dp).clip(CircleShape).background(Color.White).padding(2.dp).clip(CircleShape).background(K.ink)
+            .semantics { contentDescription = m.name },
+        contentAlignment = Alignment.Center,
+    ) { Icon(modeIconVector(m.icon), null, tint = Color.White, modifier = Modifier.size(11.dp)) }
+}
+
+/** Round category icon: soft fill and coloured glyph in cards; [solid] (colour fill, white glyph) when it sits on the page. */
+@Composable
+fun CatIcon(categoryKey: String, size: Dp = 44.dp, ring: Boolean = false, solid: Boolean = false) {
+    val color = catColor(categoryKey)
+    Box(
+        Modifier.size(size).clip(CircleShape).background(if (solid && categoryKey != "uncategorized") color else catSoft(categoryKey))
+            .then(if (ring) Modifier.border(2.dp, K.accent, CircleShape) else Modifier),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(iconVector(Catalog.icon(categoryKey)), null, tint = if (solid && categoryKey != "uncategorized") Color.White else color, modifier = Modifier.size(size * 0.45f))
+    }
+}
+
+/** White card with the A2 hairline and soft shadow. */
+@Composable
+fun KCard(modifier: Modifier = Modifier, padding: Dp = 16.dp, content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier
+            .clip(KShape.card)
+            .background(K.card)
+            .padding(padding),
+        content = content,
+    )
+}
+
+/** 44dp white circle with an icon, used in top bars. */
+@Composable
+fun CircleButton(icon: ImageVector, label: String, onClick: () -> Unit, bg: Color = Color(0xFFF3F4F7), dot: Boolean = false) {
+    Box(Modifier.size(44.dp)) {
+        Box(
+            Modifier.size(44.dp).clip(CircleShape).background(bg).clickable(onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) { Icon(icon, label, tint = K.ink, modifier = Modifier.size(20.dp)) }
+        if (dot) Box(Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 6.dp).size(9.dp).clip(CircleShape).background(K.accent))
+    }
+}
+
+/** L2 pushed-screen header (30 Nov rule): back, then the title left-aligned at 22/600, optional action on the right. */
+@Composable
+fun TopBar(title: String, onBack: (() -> Unit)?, action: (@Composable () -> Unit)? = null, backIcon: ImageVector = L.ArrowBack) {
+    Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 22.dp, end = 22.dp, top = 22.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (onBack != null) CircleButton(if (backIcon == L.ArrowBack) app.expenseslog.ui.l2.L2I.back else backIcon, "Back", onBack)
+        app.expenseslog.ui.canvas.CanvasSized { app.expenseslog.ui.canvas.T(title, 22, 600, K.ink, ls = -0.02f, maxLines = 1, modifier = Modifier.weight(1f)) }
+        if (action != null) action()
+    }
+}
+
+enum class PillStyle { DARK, LIGHT, OUTLINE, DANGER, ORANGE }
+
+@Composable
+fun PillButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, style: PillStyle = PillStyle.DARK, enabled: Boolean = true, height: Dp = 54.dp, leading: ImageVector? = null) {
+    val (bg, fg) = when (style) {
+        PillStyle.DARK -> K.ink to Color.White
+        PillStyle.LIGHT -> Color(0xFFF1F2F4) to K.ink
+        PillStyle.OUTLINE -> Color.White to K.ink
+        PillStyle.DANGER -> K.danger to Color.White
+        PillStyle.ORANGE -> K.accent to Color.White
+    }
+    Row(
+        modifier.height(height).clip(KShape.pill).background(if (enabled) bg else bg.copy(alpha = 0.35f))
+            .then(if (style == PillStyle.OUTLINE) Modifier.border(1.dp, K.ring, KShape.pill) else Modifier)
+            .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 18.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (leading != null) { Icon(leading, null, tint = fg, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)) }
+        Text(text, style = KType.button, color = fg, maxLines = 1)
+    }
+}
+
+/** Small rounded chip; [selected] turns it ink. */
+@Composable
+fun Chip(text: String, onClick: () -> Unit, selected: Boolean = false, bg: Color = K.chip, fg: Color = K.ink2, ringColor: Color? = null, leading: ImageVector? = null, height: Dp = 36.dp, trailing: ImageVector? = null) {
+    Row(
+        Modifier.height(height).clip(KShape.pill).background(if (selected) K.ink else bg)
+            .then(if (ringColor != null && !selected) Modifier.border(1.5.dp, ringColor, KShape.pill) else Modifier)
+            .clickable(onClick = onClick).padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (leading != null) { Icon(leading, null, tint = if (selected) Color.White else fg, modifier = Modifier.size(15.dp)); Spacer(Modifier.width(6.dp)) }
+        Text(text, style = KType.chip.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium), color = if (selected) Color.White else fg, maxLines = 1)
+        if (trailing != null) { Spacer(Modifier.width(4.dp)); Icon(trailing, null, tint = if (selected) Color.White else fg, modifier = Modifier.size(15.dp)) }
+    }
+}
+
+/** "Food › Eating out" chip in the category's colours. */
+@Composable
+fun CategoryChip(categoryKey: String, subKey: String?, onClick: () -> Unit) {
+    Chip(Catalog.label(categoryKey, subKey), onClick, bg = catSoft(categoryKey), fg = catColor(categoryKey), height = 32.dp)
+}
+
+@Composable
+fun SmsTag() {
+    Text("SMS", style = KType.tiny, color = K.text3, modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(K.chip).padding(horizontal = 6.dp, vertical = 1.dp))
+}
+
+/** 44dp icon, title over meta, signed amount on the right. */
+@Composable
+fun TxnRow(
+    categoryKey: String,
+    title: String,
+    meta: String,
+    amount: String,
+    amountColor: Color,
+    sms: Boolean,
+    onClick: () -> Unit,
+    divider: Boolean = true,
+    dim: Boolean = false,
+    /** Payment mode badge on the category icon (payment-mode spec, rows = B). */
+    modeKey: String? = null,
+    /** Geist Mono amount (trial screens only). */
+    mono: Boolean = false,
+) {
+    Column(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box {
+                CatIcon(categoryKey)
+                if (modeKey != null) ModeBadge(modeKey, Modifier.align(Alignment.BottomEnd).offset(x = 4.dp, y = 4.dp))
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, style = KType.rowMedium, color = if (dim) K.text3 else K.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(meta, style = KType.meta, color = K.text3, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    if (sms) { Spacer(Modifier.width(6.dp)); SmsTag() }
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            Text(amount, style = if (mono) KType.amountMono else KType.amount, color = if (dim) K.hint else amountColor)
+        }
+        if (divider) Box(Modifier.fillMaxWidth().height(1.dp).background(K.line))
+    }
+}
+
+@Composable
+fun KSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
+    Switch(
+        checked = checked, onCheckedChange = onChange,
+        colors = SwitchDefaults.colors(
+            checkedThumbColor = Color.White, checkedTrackColor = Color(0xFF14171C), checkedBorderColor = Color(0xFF14171C),
+            uncheckedThumbColor = Color.White, uncheckedTrackColor = Color(0xFFD5D9DF), uncheckedBorderColor = Color(0xFFD5D9DF),
+        ),
+    )
+}
+
+/** L2 radio: white with a 7px ink ring when picked, a 2px grey ring when not. */
+@Composable
+fun RadioDot(selected: Boolean) {
+    Box(Modifier.size(22.dp).clip(CircleShape).background(Color.White)
+        .border(if (selected) 7.dp else 2.dp, if (selected) Color(0xFF14171C) else Color(0xFFC5CAD3), CircleShape))
+}
+
+@Composable
+fun RadioRow(title: String, subtitle: String?, selected: Boolean, onClick: () -> Unit, divider: Boolean = true) {
+    Column(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            RadioDot(selected)
+            Spacer(Modifier.width(14.dp))
+            Column {
+                Text(title, style = KType.rowMedium, color = K.ink)
+                if (subtitle != null) Text(subtitle, style = KType.meta, color = K.text3)
+            }
+        }
+        if (divider) Box(Modifier.fillMaxWidth().height(1.dp).background(K.line))
+    }
+}
+
+/** L2 tick box: ink when ticked. */
+@Composable
+fun CheckBox(checked: Boolean) {
+    Box(
+        Modifier.size(22.dp).clip(RoundedCornerShape(7.dp)).background(if (checked) Color(0xFF14171C) else Color.White)
+            .then(if (!checked) Modifier.border(2.dp, Color(0xFFC5CAD3), RoundedCornerShape(7.dp)) else Modifier),
+        contentAlignment = Alignment.Center,
+    ) { if (checked) Icon(app.expenseslog.ui.l2.L2I.check, null, tint = Color.White, modifier = Modifier.size(14.dp)) }
+}
+
+/** One step or screen sliding in from the right, or back from the left when [forward] is false. */
+fun <S> androidx.compose.animation.AnimatedContentTransitionScope<S>.pushPop(forward: Boolean): androidx.compose.animation.ContentTransform {
+    val spec = androidx.compose.animation.core.tween<androidx.compose.ui.unit.IntOffset>(ScreenSlideMs, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+    val dir = if (forward) 1 else -1
+    return androidx.compose.animation.slideInHorizontally(spec) { dir * it } togetherWith androidx.compose.animation.slideOutHorizontally(spec) { -dir * it }
+}
+
+const val ScreenSlideMs = 280
+
+/** Short messages shown by [ToastHost]: they slide up from the bottom and back down. */
+object AppToast {
+    class Item(val text: String, val long: Boolean, val onUndo: (() -> Unit)? = null, val millis: Long = if (long) 3500 else 2000)
+    val current = kotlinx.coroutines.flow.MutableStateFlow<Item?>(null)
+    fun show(text: String, long: Boolean = false) { current.value = Item(text, long) }
+    /** A toast with Undo, for 10 seconds unless told otherwise. */
+    fun showUndo(text: String, millis: Long = 10_000, onUndo: () -> Unit) { current.value = Item(text, true, onUndo, millis) }
+    fun dismiss() { current.value = null }
+}
+
+@Composable
+fun ToastHost(modifier: Modifier = Modifier) {
+    val item by AppToast.current.collectAsState()
+    var text by remember { mutableStateOf("") }
+    var undo by remember { mutableStateOf<(() -> Unit)?>(null) }
+    LaunchedEffect(item) {
+        val shown = item ?: return@LaunchedEffect
+        text = shown.text
+        undo = shown.onUndo
+        kotlinx.coroutines.delay(shown.millis)
+        AppToast.current.compareAndSet(shown, null)
+    }
+    // The extra distance takes the toast fully past the screen edge, clear of its bottom margin.
+    val travel = with(androidx.compose.ui.platform.LocalDensity.current) { 160.dp.roundToPx() }
+    val spec = androidx.compose.animation.core.tween<androidx.compose.ui.unit.IntOffset>(240, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+    androidx.compose.animation.AnimatedVisibility(
+        item != null, modifier.navigationBarsPadding().imePadding().padding(start = 24.dp, end = 24.dp, bottom = 96.dp),
+        enter = androidx.compose.animation.slideInVertically(spec) { it + travel },
+        exit = androidx.compose.animation.slideOutVertically(spec) { it + travel },
+    ) {
+        val u = undo
+        if (u == null) Text(text, style = KType.body, color = androidx.compose.ui.graphics.Color.White,
+            modifier = Modifier.clip(KShape.pill).background(Color(0xFF14171C)).padding(horizontal = 18.dp, vertical = 12.dp)
+                .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite })
+        else Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = 56.dp).shadow(16.dp, androidx.compose.foundation.shape.RoundedCornerShape(20.dp), ambientColor = Color(0x4D14171C), spotColor = Color(0x4D14171C))
+                .clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp)).background(Color(0xFF14171C)).padding(start = 18.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)
+                .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically) {
+            Text(text, style = KType.body.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = androidx.compose.ui.graphics.Color.White, modifier = Modifier.weight(1f))
+            Box(Modifier.height(36.dp).clip(KShape.pill).background(Color(0x24FFFFFF)).clickable { AppToast.dismiss(); u() }.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
+                Text("Undo", style = KType.button.copy(fontSize = androidx.compose.ui.unit.TextUnit(14f, androidx.compose.ui.unit.TextUnitType.Sp)), color = Color.White)
+            }
+        }
+    }
+}
+
+private class SheetEntry(content: @Composable ColumnScope.() -> Unit, onDismiss: () -> Unit, locals: androidx.compose.runtime.CompositionLocalContext) {
+    var content by mutableStateOf(content)
+    var onDismiss by mutableStateOf(onDismiss)
+    var locals by mutableStateOf(locals)
+    var closing by mutableStateOf(false)
+}
+
+private val LocalSheets = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.runtime.snapshots.SnapshotStateList<SheetEntry>> { error("SheetHost missing") }
+
+/**
+ * Hosts every [KSheet], so a sheet can play its slide-down after the screen stops asking for it.
+ * Most sheets close by flipping a state flag, which would otherwise remove them with no animation.
+ */
+@Composable
+fun SheetHost(content: @Composable () -> Unit) {
+    val entries = remember { androidx.compose.runtime.mutableStateListOf<SheetEntry>() }
+    androidx.compose.runtime.CompositionLocalProvider(LocalSheets provides entries) {
+        content()
+        entries.forEach { e -> androidx.compose.runtime.key(e) { HostedSheet(e) { entries.remove(e) } } }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HostedSheet(e: SheetEntry, onGone: () -> Unit) {
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    LaunchedEffect(e.closing) {
+        if (e.closing) try { state.hide() } finally { onGone() }
+    }
+    ModalBottomSheet(
+        onDismissRequest = { if (e.closing) onGone() else e.onDismiss() },
+        sheetState = state,
+        shape = KShape.sheet,
+        containerColor = Color.White,
+        scrimColor = Color(0x6B14171C),
+        dragHandle = { Box(Modifier.padding(top = 12.dp, bottom = 4.dp).size(40.dp, 4.dp).clip(KShape.pill).background(Color(0xFFD5D9DF))) },
+    ) {
+        androidx.compose.runtime.CompositionLocalProvider(e.locals) {
+            Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 22.dp).padding(bottom = 16.dp), content = e.content)
+        }
+    }
+}
+
+/** Bottom sheet in the app's shape: rounded top, white, title row with a close button. */
+@Composable
+fun KSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val sheets = LocalSheets.current
+    val locals = androidx.compose.runtime.currentCompositionLocalContext
+    val entry = remember { SheetEntry(content, onDismiss, locals) }
+    androidx.compose.runtime.SideEffect { entry.content = content; entry.onDismiss = onDismiss; entry.locals = locals }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        sheets.add(entry)
+        onDispose { entry.closing = true }
+    }
+}
+
+@Composable
+fun SheetHeader(title: String, subtitle: String?, onClose: () -> Unit) {
+    Box(Modifier.padding(top = 4.dp, bottom = 12.dp)) { app.expenseslog.ui.canvas.CanvasSized { app.expenseslog.ui.l2.L2SheetHead(title, subtitle, onClose) } }
+}
+
+@Composable
+fun RowScope.Gap(w: Dp) = Spacer(Modifier.width(w))
+
+@Composable
+fun VGap(h: Dp) = Spacer(Modifier.height(h))
+
+@Composable
+fun Caption(text: String, color: Color = K.text3, align: TextAlign = TextAlign.Start, modifier: Modifier = Modifier, style: TextStyle = KType.meta) =
+    Text(text, style = style, color = color, textAlign = align, modifier = modifier)
