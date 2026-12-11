@@ -154,8 +154,11 @@ internal fun Segmented(items: List<String>, picked: Int, height: Int, size: Int,
 /** One bar of the Spending chart. [part] is the picked category's share, drawn in its colour from the bottom. */
 internal class BarD(val v: Long, val fut: Boolean, val before: Boolean = false, val label: String, val strong: Boolean, val today: Boolean, val part: Long? = null, val desc: String, val click: (() -> Unit)?)
 
+/** How [SpendBars] sits on its card. Home (F10) draws the same chart on its tinted card, rising with its own intro. */
+internal class BarLook(val rest: Color = Color(0xFFB1B8C3), val line: Color = Color(0xFFA3AAB6), val ground: Color = L2.grey, val text: Color = L2.t2, val rise: ((Int) -> Float)? = null)
+
 @Composable
-internal fun SpendBars(bars: List<BarD>, picked: Int?, catColor: Color?, gap: Int, radius: Int, animKey: Any) {
+internal fun SpendBars(bars: List<BarD>, picked: Int?, catColor: Color?, gap: Int, radius: Int, animKey: Any, look: BarLook = BarLook()) {
     val calm = animationsOff(LocalContext.current)
     val grow = remember(animKey) { Animatable(if (calm) 1f else 0f) }
     // A1: on a new period the bars cross-fade and grow in 300 ms.
@@ -169,11 +172,11 @@ internal fun SpendBars(bars: List<BarD>, picked: Int?, catColor: Color?, gap: In
                 bars.forEachIndexed { i, b ->
                     val h = if (b.fut) 4f else maxOf(4f, 140f * b.v / max)
                     val dimmed = picked != null || catColor != null
-                    val bg = when { b.fut -> Color.White; picked == i -> L2.ink; b.today && catColor == null -> L2.orange; dimmed -> L2.handle; else -> Color(0xFFB1B8C3) }
-                    val stagger = ((grow.value * (1f + bars.size * .006f)) - i * .006f).coerceIn(0f, 1f)
+                    val bg = when { b.fut -> Color.White; picked == i -> L2.ink; b.today && catColor == null -> L2.orange; dimmed -> L2.handle; else -> look.rest }
+                    val stagger = look.rise?.invoke(i) ?: ((grow.value * (1f + bars.size * .006f)) - i * .006f).coerceIn(0f, 1f)
                     Box(Modifier.weight(1f).fillMaxHeight().then(if (b.click != null) Modifier.clickable(onClick = b.click) else Modifier).semantics { contentDescription = b.desc }, contentAlignment = Alignment.BottomCenter) {
                         val barBg by androidx.compose.animation.animateColorAsState(bg, tween(200), label = "bar")
-                        Box(Modifier.fillMaxWidth().height(h.dp).graphicsLayer { scaleY = stagger; alpha = .3f + .7f * grow.value; transformOrigin = TransformOrigin(.5f, 1f) }.clip(RoundedCornerShape(radius.dp)).background(barBg), contentAlignment = Alignment.BottomCenter) {
+                        Box(Modifier.fillMaxWidth().height(h.dp).graphicsLayer { scaleY = stagger; alpha = if (look.rise != null) 1f else .3f + .7f * grow.value; transformOrigin = TransformOrigin(.5f, 1f) }.clip(RoundedCornerShape(radius.dp)).background(barBg), contentAlignment = Alignment.BottomCenter) {
                             if (catColor != null && b.part != null && b.part > 0 && b.v > 0) Box(Modifier.fillMaxWidth().fillMaxHeight((b.part.toFloat() / b.v).coerceIn(0f, 1f)).background(catColor))
                         }
                     }
@@ -182,13 +185,13 @@ internal fun SpendBars(bars: List<BarD>, picked: Int?, catColor: Color?, gap: In
             if (avg > 0 && past.size > 1) {
                 val y = 140f * avg / max
                 Canvas(Modifier.fillMaxWidth().height(2.dp).align(Alignment.BottomStart).offset(y = (-y).dp)) {
-                    drawLine(Color(0xFFA3AAB6), Offset(0f, 0f), Offset(size.width, 0f), 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx())))
+                    drawLine(look.line, Offset(0f, 0f), Offset(size.width, 0f), 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx())))
                 }
-                Box(Modifier.align(Alignment.BottomEnd).offset(y = (-(y + 4)).dp).clip(RoundedCornerShape(4.dp)).background(L2.grey).padding(start = 6.dp, end = 2.dp)) { T("avg " + Money.whole(avg), 12, 400, L2.t2, num = true, minSize = 9) }
+                Box(Modifier.align(Alignment.BottomEnd).offset(y = (-(y + 4)).dp).clip(RoundedCornerShape(4.dp)).background(look.ground).padding(start = 6.dp, end = 2.dp)) { T("avg " + Money.whole(avg), 12, 400, look.text, num = true, minSize = 9) }
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap.dp)) {
-            bars.forEachIndexed { i, b -> T(b.label, 12, if (b.strong || picked == i) 600 else 400, if (b.strong || picked == i) L2.ink else L2.t2, align = TextAlign.Center, maxLines = 1, modifier = Modifier.weight(1f).wrapContentWidth(unbounded = true)) }
+            bars.forEachIndexed { i, b -> T(b.label, 12, if (b.strong || picked == i) 600 else 400, if (b.strong || picked == i) L2.ink else look.text, align = TextAlign.Center, maxLines = 1, modifier = Modifier.weight(1f).wrapContentWidth(unbounded = true)) }
         }
     }
 }

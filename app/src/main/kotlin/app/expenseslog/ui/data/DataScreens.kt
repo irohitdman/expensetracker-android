@@ -2,6 +2,7 @@ package app.expenseslog.ui.data
 
 import androidx.compose.foundation.border
 import app.expenseslog.ui.l2.L2Button
+import app.expenseslog.ui.l2.UnderKeyboard
 import app.expenseslog.ui.l2.L2RoundButton
 import app.expenseslog.ui.canvas.T
 import app.expenseslog.ui.l2.L2
@@ -506,7 +507,7 @@ private fun NewPasswordSheet(drive: Boolean, onClose: () -> Unit, onDone: (CharA
             VGap(6.dp)
             Row(Modifier.fillMaxWidth().clickable { saved = !saved }, verticalAlignment = Alignment.CenterVertically) { CheckBox(saved); Spacer(Modifier.width(10.dp)); T("I’ve written this passphrase down somewhere safe.", 13, 500, X.ink) }
         }
-        L2Button(if (drive) "Turn on backup" else "Choose where to save", enabled = pw.length >= 8 && pw == again && saved) { onDone(pw.toCharArray()) }
+        UnderKeyboard { L2Button(if (drive) "Turn on backup" else "Choose where to save", enabled = pw.length >= 8 && pw == again && saved) { onDone(pw.toCharArray()) } }
     } } }
 }
 
@@ -577,7 +578,7 @@ private fun RestoreSheet(uri: Uri, current: Backup.Summary?, onClose: () -> Unit
         if (snap == null) {
             PasswordField("Backup passphrase", pw, { pw = it; error = null }, hint = error, error = error != null)
             VGap(18.dp)
-            PillButton(if (busy) "Unlocking…" else "Unlock", {
+            UnderKeyboard { PillButton(if (busy) "Unlocking…" else "Unlock", {
                 busy = true
                 scope.launch {
                     val r = withContext(Dispatchers.IO) { runCatching { context.contentResolver.openInputStream(uri)!!.use { Backup.open(it, pw.toCharArray()) } } }
@@ -586,7 +587,7 @@ private fun RestoreSheet(uri: Uri, current: Backup.Summary?, onClose: () -> Unit
                         error = when (it) { is Backup.WrongPassword -> "Wrong passphrase. Try again."; is Backup.NotABackup -> it.message; else -> "Couldn't read this file." }
                     }
                 }
-            }, Modifier.fillMaxWidth(), enabled = pw.isNotEmpty() && !busy)
+            }, Modifier.fillMaxWidth(), enabled = pw.isNotEmpty() && !busy) }
         } else {
             val s = snap.summary
             val phone = current?.transactions ?: 0

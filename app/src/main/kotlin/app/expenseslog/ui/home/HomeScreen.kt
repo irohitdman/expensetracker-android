@@ -24,7 +24,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -172,7 +175,7 @@ private fun MonthHome(
                 Icon(L2I.plus, null, tint = L2.ink, modifier = Modifier.size(16.dp)); T("Budget", 15, 600, L2.ink)
             }
         }
-        DayBars(daily, today.dayOfMonth - 1, st, line, intro, first, ym) { onMonth(ym) }
+        DayBars(daily, today.dayOfMonth - 1, st, line, intro, firstDayHere, ym) { onMonth(ym) }
     }
 
     // ---- Today
@@ -258,37 +261,25 @@ private fun StatePill(text: String, st: L2.State, onClick: () -> Unit) =
     }
 
 /**
- * One bar a day: past days grey, today orange, days still to come as white stubs, with the daily average
- * so far dashed across. Bars rise left to right on open (kh-rise). Opens Spending.
+ * F10: the same chart as Spending, one bar a day, with the daily average dashed across at its real height. Bars rise left to right on open (kh-rise). Opens Spending.
  */
 @Composable
-private fun DayBars(daily: List<Long>, todayIdx: Int, st: L2.State, line: Color, intro: IntroClock, first: LocalDate, ym: YearMonth, onClick: () -> Unit) {
-    val past = daily.take(todayIdx + 1).map { it.coerceAtLeast(0) }
-    val mx = (daily.maxOrNull() ?: 0L).coerceAtLeast(1L)
-    val avg = if (past.isNotEmpty()) past.sum() / past.size else 0L
-    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).semantics(mergeDescendants = true) { contentDescription = "Spends each day in ${monthName(ym)}, " + (if (avg > 0) "average ${Money.whole(avg)} a day" else "nothing yet") + ". Opens Spending." }) {
+private fun DayBars(daily: List<Long>, todayIdx: Int, st: L2.State, line: Color, intro: IntroClock, earliest: LocalDate?, ym: YearMonth, onClick: () -> Unit) {
+    val bars = daily.mapIndexed { i, v ->
+        val day = ym.atDay(i + 1)
+        val label = if (i == todayIdx || (i % 7 == 0 && kotlin.math.abs(i - todayIdx) >= 3)) "${i + 1}" else ""
+        app.expenseslog.ui.spending.BarD(v.coerceAtLeast(0), v < 0, earliest?.let { day.isBefore(it) } ?: true, label, i == todayIdx, i == todayIdx, desc = "", click = null)
+    }
+    val past = bars.filter { !it.fut && !it.before }
+    val avg = if (past.isNotEmpty()) past.sumOf { it.v } / past.size else 0L
+    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).clearAndSetSemantics { contentDescription = "Spends each day in ${monthName(ym)}, " + (if (avg > 0) "average ${Money.whole(avg)} a day" else "nothing yet") + ". Opens Spending."; role = androidx.compose.ui.semantics.Role.Button; onClick(null) { onClick(); true } }) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(line))
         Column(Modifier.fillMaxWidth().padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth()) {
                 T("Each day", 13, 400, st.t2, modifier = Modifier.weight(1f))
-                if (avg > 0) androidx.compose.material3.Text(buildAnnotatedString { append("Average "); withStyle(SpanStyle(color = L2.ink, fontWeight = FontWeight.SemiBold)) { append(Money.whole(avg)) } },
-                    color = st.t2, style = androidx.compose.ui.text.TextStyle(fontFamily = Geist, fontSize = 13.sp, fontFeatureSettings = TNUM))
-                else T("Average after your first spends", 13, 400, st.t2)
+                if (avg == 0L) T("Average after your first spends", 13, 400, st.t2)
             }
-            Box(Modifier.fillMaxWidth().height(56.dp)) {
-                Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.Bottom) {
-                    daily.forEachIndexed { i, v ->
-                        val h = if (v < 0) 4f else maxOf(4f, 56f * v / mx)
-                        val c = when { v < 0 -> Color.White.copy(alpha = .8f); i == todayIdx -> L2.orange; else -> Color(0x3314171C) }
-                        Box(Modifier.weight(1f).height(h.dp).graphicsLayer { scaleY = intro.barRise(i); transformOrigin = TransformOrigin(.5f, 1f) }.clip(RoundedCornerShape(3.dp)).background(c))
-                    }
-                }
-                if (avg > 0 && past.count { it > 0 } > 1) Canvas(Modifier.fillMaxSize()) {
-                    val y = size.height * (1f - avg.toFloat() / mx)
-                    drawLine(st.t2.copy(alpha = .5f), Offset(0f, y), Offset(size.width, y), 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx())))
-                }
-            }
-            Row(Modifier.fillMaxWidth()) { T(Dates.dayMonth(first), 12, 400, st.t2, modifier = Modifier.weight(1f)); T("${ym.lengthOfMonth()}", 12, 400, st.t2) }
+            app.expenseslog.ui.spending.SpendBars(bars, null, null, 3, 3, Unit, app.expenseslog.ui.spending.BarLook(Color(0x4014171C), st.t2.copy(alpha = .55f), st.bg, st.t2) { intro.barRise(it) })
         }
     }
 }

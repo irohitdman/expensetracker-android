@@ -528,9 +528,9 @@ private fun AppRoot(activity: MainActivity, vm: KharchaViewModel, openTxn: Mutab
             composable(R2.PAYMENT_MODES) { PaymentModesScreen(vm) { nav.popBackStack() } }
             composable(R2.LEGAL) { e ->
                 when (e.arguments?.getString("page")) {
-                    "terms" -> LegalScreen("Terms of use", "terms.html") { nav.popBackStack() }
-                    "delete" -> LegalScreen("Delete your data", "delete-data.html") { nav.popBackStack() }
-                    else -> LegalScreen("Privacy policy", "privacy.html") { nav.popBackStack() }
+                    "terms" -> LegalScreen("terms.html") { nav.popBackStack() }
+                    "delete" -> LegalScreen("delete-data.html") { nav.popBackStack() }
+                    else -> LegalScreen("privacy.html") { nav.popBackStack() }
                 }
             }
             composable(R2.DATA) { YourDataScreen { nav.popBackStack() } }

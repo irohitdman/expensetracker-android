@@ -252,7 +252,7 @@ fun AddModeOrAccountSheet(vm: KharchaViewModel, onClose: () -> Unit, startWithMo
                 }
             }
             VGap(10.dp)
-            PillButton("Add mode", { vm.addPaymentMode(name.trim(), icon); onClose() }, Modifier.fillMaxWidth(), enabled = name.isNotBlank())
+            app.expenseslog.ui.l2.UnderKeyboard { PillButton("Add mode", { vm.addPaymentMode(name.trim(), icon); onClose() }, Modifier.fillMaxWidth(), enabled = name.isNotBlank()) }
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Seg("Bank account", type == "ACCOUNT") { type = "ACCOUNT" }
@@ -264,8 +264,8 @@ fun AddModeOrAccountSheet(vm: KharchaViewModel, onClose: () -> Unit, startWithMo
             VGap(10.dp)
             Field("Last 4 digits", last4, { v -> last4 = v.filter { it.isDigit() }.take(4) }, KeyboardType.Number)
             VGap(14.dp)
-            PillButton("Add account", { vm.addAccount(bank.trim().uppercase(), type, last4, null); onClose() }, Modifier.fillMaxWidth(),
-                enabled = bank.isNotBlank() && last4.length == 4)
+            app.expenseslog.ui.l2.UnderKeyboard { PillButton("Add account", { vm.addAccount(bank.trim().uppercase(), type, last4, null); onClose() }, Modifier.fillMaxWidth(),
+                enabled = bank.isNotBlank() && last4.length == 4) }
         }
     }
 }

@@ -127,6 +127,10 @@ fun L2Field(
 @Composable
 fun imeVisible(): Boolean = androidx.compose.foundation.layout.WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
 
+/** F12: a sheet's bottom buttons aren't lifted with the keyboard; they come back when it closes. */
+@Composable
+fun UnderKeyboard(content: @Composable () -> Unit) { if (!imeVisible()) content() }
+
 /** Clears focus when the keyboard is closed by Back or the system, so a field never stays "half editing". */
 @Composable
 fun ClearFocusWhenImeCloses() {

@@ -51,13 +51,14 @@ fun ChangeCategorySheet(t: TransactionEntity, onClose: () -> Unit, onSave: (Stri
     var cat by remember { mutableStateOf(t.categoryKey.takeIf { it != "uncategorized" }) }
     var sub by remember { mutableStateOf(t.subcategoryKey) }
     var other by remember { mutableStateOf(t.isCredit) }
+    var making by remember { mutableStateOf(false) }
     val spend = Catalog.expense()
     val tiles = if (other) Catalog.income() else spend
     val done = cat != null && (sub != null || Catalog.subs(cat!!).isEmpty())
     KSheet(onClose) { CanvasSized { Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
         CSheetHead("Change category", Ledger.title(t).substringBefore(" · ") + " · " + Money.format(t.amountPaise) + " · now " + Catalog.label(t.categoryKey, t.subcategoryKey), onClose)
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            CatPicker(tiles, cat, sub, { if (it != cat) sub = null; cat = it }, { sub = it })
+            CatPicker(tiles, cat, sub, { if (it != cat) sub = null; cat = it }, { sub = it }, onNew = if (other) null else ({ making = true }))
             Box(Modifier.fillMaxWidth().height(1.dp).background(C.line))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SmallChip(if (other) "Spending" else "Other", L.MoreHoriz, false) { other = !other; cat = null; sub = null }
@@ -67,6 +68,7 @@ fun ChangeCategorySheet(t: TransactionEntity, onClose: () -> Unit, onSave: (Stri
         }
         CButton("Done", done) { cat?.let { onSave(it, sub) } }
     } } }
+    if (making) app.expenseslog.ui.settings.NewCategoryHere({ making = false }) { cat = it; sub = null; making = false }
 }
 
 @Composable
@@ -149,17 +151,19 @@ fun SplitSheet(t: TransactionEntity, onClose: () -> Unit, onSave: (List<LedgerRe
             T(if (left < 0) Money.format(-left) + " too much" else Money.format(left) + " left to assign", 15, 600, if (g) C.downFg else C.rust, modifier = Modifier.weight(1f), maxLines = 1)
             T(Money.format(assigned) + " of " + Money.format(total), 15, 600, if (g) C.downFg else C.rust, num = true, maxLines = 1)
         }
-        CButton("Save split", ok) { onSave(parts.map { LedgerRepository.SplitPart(Money.parse(it.amount)!!, it.cat!!, it.sub) }) }
+        app.expenseslog.ui.l2.UnderKeyboard { CButton("Save split", ok) { onSave(parts.map { LedgerRepository.SplitPart(Money.parse(it.amount)!!, it.cat!!, it.sub) }) } }
     } } }
     picking?.let { p ->
+        var making by remember { mutableStateOf(false) }
         val cats = (if (t.isCredit) Catalog.income() else Catalog.expense())
         KSheet({ picking = null }) { CanvasSized { Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
             CSheetHead("Category for " + Money.format(Money.parse(p.amount) ?: 0), null) { picking = null }
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                CatPicker(cats, p.cat, p.sub, { if (it != p.cat) p.sub = null; p.cat = it }, { p.sub = it })
+                CatPicker(cats, p.cat, p.sub, { if (it != p.cat) p.sub = null; p.cat = it }, { p.sub = it }, onNew = if (t.isCredit) null else ({ making = true }))
             }
             CButton("Done", filled(p)) { picking = null }
         } } }
+        if (making) app.expenseslog.ui.settings.NewCategoryHere({ making = false }) { p.cat = it; p.sub = null; making = false }
     }
 }
 

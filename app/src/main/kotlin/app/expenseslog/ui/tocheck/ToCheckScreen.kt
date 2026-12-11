@@ -19,6 +19,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -168,6 +170,7 @@ fun CategorySheet(t: TransactionEntity, onClose: () -> Unit, verb: String = "Use
     var cat by remember(t.id) { mutableStateOf(t.categoryKey.takeIf { it != "uncategorized" }) }
     var sub by remember(t.id) { mutableStateOf(t.subcategoryKey) }
     var other by remember(t.id) { mutableStateOf(t.isCredit) }
+    var making by remember { mutableStateOf(false) }
     val spend = Catalog.expense()
     // Every spend category, the ones the user made included: they used to hide behind "Other" after the first 8 (F1b).
     val cats = if (other) Catalog.income() else spend
@@ -180,7 +183,7 @@ fun CategorySheet(t: TransactionEntity, onClose: () -> Unit, verb: String = "Use
             L2RoundButton(L2I.close, "Close", L2.grey, onClick = onClose)
         }
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            CatPicker(cats, cat, sub, { if (it != cat) sub = null; cat = it }, { sub = it })
+            CatPicker(cats, cat, sub, { if (it != cat) sub = null; cat = it }, { sub = it }, onNew = if (other) null else ({ making = true }))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 T("Doesn’t fit?", 13, 400, L2.t2)
                 MiniChip(if (other) "Spending" else "Other", false) { other = !other; cat = null; sub = null }
@@ -189,6 +192,7 @@ fun CategorySheet(t: TransactionEntity, onClose: () -> Unit, verb: String = "Use
         }
         L2Button(if (done) "$verb " + Catalog.label(cat!!, sub) else if (cat != null) "Pick a subcategory" else "Pick a category", enabled = done) { if (done) onSave(cat!!, sub) }
     } } }
+    if (making) app.expenseslog.ui.settings.NewCategoryHere({ making = false }) { cat = it; sub = null; making = false }
 }
 
 @Composable
@@ -198,11 +202,20 @@ private fun MiniChip(text: String, on: Boolean, onClick: () -> Unit) =
 /** Tiles in rows of 4, then the picked category's types on a panel in its tint. Shared by every category sheet. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun CatPicker(cats: List<app.expenseslog.data.CategoryEntity>, cat: String?, sub: String?, onCat: (String) -> Unit, onSub: (String) -> Unit) {
+fun CatPicker(cats: List<app.expenseslog.data.CategoryEntity>, cat: String?, sub: String?, onCat: (String) -> Unit, onSub: (String) -> Unit, onNew: (() -> Unit)? = null) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        cats.chunked(4).forEach { row ->
+        // F9: with [onNew], the grid ends on a grey "New" tile.
+        (if (onNew != null) cats + null else cats).chunked(4).forEach { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEach { c ->
+                    if (c == null) {
+                        Column(Modifier.weight(1f).clip(RoundedCornerShape(20.dp)).background(L2.grey).clickable { onNew?.invoke() }.semantics { contentDescription = "New category" }
+                            .padding(start = 4.dp, end = 4.dp, top = 12.dp, bottom = 10.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Box(Modifier.size(36.dp).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) { Icon(L2I.plus, null, tint = L2.ink, modifier = Modifier.size(18.dp)) }
+                            T("New", 12, 600, L2.ink, maxLines = 1)
+                        }
+                        return@forEach
+                    }
                     val on = c.key == cat
                     val s = RoundedCornerShape(20.dp)
                     Column(Modifier.weight(1f).clip(s).background(catSoft(c.key)).then(if (on) Modifier.border(2.dp, L2.ink, s) else Modifier).clickable { onCat(c.key) }

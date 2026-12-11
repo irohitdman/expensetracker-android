@@ -291,10 +291,12 @@ fun RulesScreen(vm: KharchaViewModel, rules: List<CategoryRuleEntity>, onBack: (
     editing?.let { r ->
         var cat by remember(r.id) { mutableStateOf(r.categoryKey.takeIf { it != LedgerRepository.EXCLUDED }) }
         var sub by remember(r.id) { mutableStateOf(r.subcategoryKey) }
+        var making by remember { mutableStateOf(false) }
+        if (making) NewCategoryHere({ making = false }) { cat = it; sub = null; making = false }
         KSheet({ editing = null }) {
             SheetHeader(displayName(r), "New payments from here go to the category you pick.") { editing = null }
             Column(Modifier.verticalScroll(rememberScrollState()).weight(1f, fill = false)) {
-                app.expenseslog.ui.canvas.CanvasSized { app.expenseslog.ui.tocheck.CatPicker(Catalog.expense() + Catalog.income(), cat, sub, { if (it != cat) sub = null; cat = it }, { sub = it }) }
+                app.expenseslog.ui.canvas.CanvasSized { app.expenseslog.ui.tocheck.CatPicker(Catalog.expense() + Catalog.income(), cat, sub, { if (it != cat) sub = null; cat = it }, { sub = it }, onNew = { making = true }) }
             }
             VGap(14.dp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

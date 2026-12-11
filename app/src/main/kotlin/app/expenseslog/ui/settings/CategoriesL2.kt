@@ -12,6 +12,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.*
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -198,9 +200,11 @@ private fun NameSheet(title: String, sub: String?, initial: String, action: Stri
     LaunchedEffect(Unit) { kotlinx.coroutines.delay(250); runCatching { focus.requestFocus() } }
     KSheet(onClose) { CanvasSized { Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         L2SheetHead(title, sub, onClose)
-        L2Field(name, { name = it.take(30) }, "Name", fieldLabel = "Name", focusRequester = focus, onDone = { if (name.isNotBlank()) onSave(name.trim()) })
+        L2Field(name, { name = it.take(30) }, "Name", fieldLabel = "Name", focusRequester = focus)
+        app.expenseslog.ui.l2.UnderKeyboard { Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         L2Button(action, enabled = name.isNotBlank() && name.trim() != initial.trim() || (initial.isEmpty() && name.isNotBlank())) { onSave(name.trim()) }
         if (hide != null) L2Button(hide, L2Btn.TEXT, 48, onClick = onHide)
+        } }
     } } }
 }
 
@@ -208,6 +212,22 @@ private fun NameSheet(title: String, sub: String?, initial: String, action: Stri
 @Composable
 fun NewCategorySheet(onClose: () -> Unit, onCreate: (String, String, Long, List<String>) -> Unit) =
     CategoryForm(null, onClose, onSave = { name, icon, color, subs, _ -> onCreate(name, icon, color, subs) })
+
+/** F9: makes a category from inside a category picker; [onMade] gets its key once it exists. */
+@Composable
+fun NewCategoryHere(onClose: () -> Unit, onMade: (String) -> Unit) {
+    val repo = (androidx.compose.ui.platform.LocalContext.current.applicationContext as app.expenseslog.ExpensesApp).repository
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    NewCategorySheet(onClose) { name, icon, color, subs ->
+        if (!busy) { busy = true; scope.launch {
+            val key = repo.createCategory(name, icon, color, subs)
+            // Wait for the list on screen to have it, so it shows up already picked.
+            kotlinx.coroutines.withTimeoutOrNull(2000) { snapshotFlow { Catalog.get(key) }.first { it != null } }
+            onMade(key)
+        } }
+    }
+}
 
 /**
  * The one category form (P4), for New and Edit: a live preview, the name, an icon, a colour and the
@@ -235,11 +255,20 @@ fun CategoryForm(cat: CategoryEntity?, onClose: () -> Unit, onSave: (name: Strin
     val nameFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     if (cat == null) LaunchedEffect(Unit) { kotlinx.coroutines.delay(350); runCatching { nameFocus.requestFocus() } }
     KSheet(onClose) { CanvasSized { Column(Modifier.imePadding(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        val typing = app.expenseslog.ui.l2.imeVisible()
+        // F12: while the keyboard is up the buttons end the scrolling form instead of sitting on top of the keyboard.
+        val buttons: @Composable () -> Unit = { Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            L2Button(if (cat == null) "Create" else "Save changes", enabled = ok) {
+                if (ok) { commitSub(); onSave(name.trim(), icon, color, subs.filter { it.key == null }.map { it.name }, gone.toList()) }
+            }
+            if (cat != null && onHide != null) Box(Modifier.align(Alignment.CenterHorizontally).clip(CircleShape).clickable(onClick = onHide).padding(horizontal = 12.dp, vertical = 8.dp)) { T(if (cat.hidden) "Show this category again" else "Hide this category", 15, 600, if (cat.hidden) L2.ink else Color(0xFFB42318)) }
+        } }
         L2SheetHead(if (cat == null) "New category" else "Edit category", null, onClose)
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(L2.grey).padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(Modifier.size(40.dp).clip(RoundedCornerShape(13.dp)).background(tint), contentAlignment = Alignment.Center) { Icon(iconVector(icon), null, tint = fg, modifier = Modifier.size(19.dp)) }
-                T(name.ifBlank { "Your category" }, 16, 600, if (name.isBlank()) L2.t4 else L2.ink, maxLines = 1)
+            // F11: a preview, not a field: the icon large and centred, the name under it in the category's colour.
+            Column(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 4.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.size(68.dp).clip(RoundedCornerShape(22.dp)).background(tint), contentAlignment = Alignment.Center) { Icon(iconVector(icon), null, tint = fg, modifier = Modifier.size(32.dp)) }
+                T(name.ifBlank { "Your category" }, 17, 600, if (name.isBlank()) L2.t4 else fg, maxLines = 1)
             }
             L2Field(name, { name = it.take(24) }, "Pets, Kids, Rent…", error = if (taken) "There’s already a category called ${name.trim()}." else null, fieldLabel = "Name", label = "Name", focusRequester = nameFocus)
             T("Icon", 13, 600, L2.t3)
@@ -278,10 +307,8 @@ fun CategoryForm(cat: CategoryEntity?, onClose: () -> Unit, onSave: (name: Strin
                 }
             }
             if (onSubs != null) T("Reorder or rename subcategories", 14, 600, L2.ink, modifier = Modifier.clip(CircleShape).clickable(onClick = onSubs).padding(vertical = 8.dp, horizontal = 4.dp))
+            if (typing) buttons()
         }
-        L2Button(if (cat == null) "Create" else "Save changes", enabled = ok) {
-            if (ok) { commitSub(); onSave(name.trim(), icon, color, subs.filter { it.key == null }.map { it.name }, gone.toList()) }
-        }
-        if (cat != null && onHide != null) Box(Modifier.align(Alignment.CenterHorizontally).clip(CircleShape).clickable(onClick = onHide).padding(horizontal = 12.dp, vertical = 8.dp)) { T(if (cat.hidden) "Show this category again" else "Hide this category", 15, 600, if (cat.hidden) L2.ink else Color(0xFFB42318)) }
+        if (!typing) buttons()
     } } }
 }
