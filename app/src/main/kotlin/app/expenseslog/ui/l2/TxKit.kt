@@ -9,6 +9,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -76,13 +77,13 @@ private fun Modifier.dashedPill(): Modifier = this.drawBehind {
     drawRoundRect(Color(0xFF8E95A2), cornerRadius = CornerRadius(size.height / 2), style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))))
 }
 
-/** "₹ 350" at 56 with the white pencil circle on the right. */
+/** "₹ 350" at 52 with the white pencil circle on the right. */
 @Composable
 fun TxAmount(rupees: String, color: Color = L2.ink, onEdit: (() -> Unit)?) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f), verticalAlignment = Alignment.Top) {
-            T("₹", 28, 500, L2.t2, modifier = Modifier.padding(top = 7.dp, end = 4.dp))
-            T(rupees, 56, 600, color, ls = -0.04f, num = true, lh = 1.02f, maxLines = 1)
+            T("₹", 26, 500, L2.t2, modifier = Modifier.padding(top = 7.dp, end = 4.dp))
+            T(rupees, 52, 600, color, ls = -0.04f, num = true, lh = 1.02f, maxLines = 1)
         }
         if (onEdit != null) Box(Modifier.size(44.dp).clip(CircleShape).background(Color.White).clickable(onClick = onEdit).semantics { contentDescription = "Edit the amount" }, contentAlignment = Alignment.Center) {
             Icon(app.expenseslog.ui.kit.L.Pencil, null, tint = L2.ink, modifier = Modifier.size(17.dp))
@@ -113,12 +114,15 @@ fun FieldRow(icon: ImageVector, label: String, value: String?, placeholder: Stri
     }
 }
 
-/** L2 switch: 50x30, ink when on. */
+/** L2 switch: 50x30. A9: the knob slides 150 ms while the track fills ink. */
 @Composable
-fun L2Switch(on: Boolean, onChange: (Boolean) -> Unit) =
-    Box(Modifier.size(50.dp, 30.dp).clip(CircleShape).background(if (on) L2.ink else Color(0xFFD5D9DF)).clickable { onChange(!on) }.padding(3.dp), contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart) {
-        Box(Modifier.size(24.dp).shadow(1.dp, CircleShape).clip(CircleShape).background(Color.White))
+fun L2Switch(on: Boolean, onChange: (Boolean) -> Unit) {
+    val p by androidx.compose.animation.core.animateFloatAsState(if (on) 1f else 0f, androidx.compose.animation.core.tween(150, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "sw")
+    val track = androidx.compose.ui.graphics.lerp(Color(0xFFD5D9DF), L2.ink, p)
+    Box(Modifier.size(50.dp, 30.dp).clip(CircleShape).background(track).clickable { onChange(!on) }.semantics { contentDescription = if (on) "On" else "Off" }.padding(3.dp), contentAlignment = Alignment.CenterStart) {
+        Box(Modifier.offset(x = 20.dp * p).size(24.dp).shadow(1.dp, CircleShape).clip(CircleShape).background(Color.White))
     }
+}
 
 /** "Always use this for Zomato" with a one-line reason and a switch. */
 @Composable

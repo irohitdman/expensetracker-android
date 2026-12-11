@@ -18,6 +18,9 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
+import kotlinx.coroutines.launch
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
@@ -103,19 +106,46 @@ internal fun BoldLine(bold: String, rest: String, color: Color = L2.t2, size: In
 
 @Composable
 internal fun Rupees56(paise: Long, color: Color = L2.ink) = Row(verticalAlignment = Alignment.Top) {
-    T("₹", 28, 500, L2.t4, modifier = Modifier.padding(top = 7.dp, end = 4.dp))
-    T(Money.group(Math.round(paise / 100.0)), 56, 600, color, ls = -0.04f, num = true, lh = 1.02f)
+    // A1: the total counts to its new value (350 ms) instead of snapping.
+    val calm = animationsOff(LocalContext.current)
+    var from by remember { mutableStateOf(paise) }
+    val p = remember { Animatable(1f) }
+    var target by remember { mutableStateOf(paise) }
+    LaunchedEffect(paise) {
+        if (paise == target) return@LaunchedEffect
+        from = (from + (target - from) * p.value.toDouble()).toLong(); target = paise
+        if (calm) p.snapTo(1f) else { p.snapTo(0f); p.animateTo(1f, tween(350, easing = CubicBezierEasing(.16f, 1f, .3f, 1f))) }
+    }
+    val shown = if (p.value >= 1f) paise else from + ((target - from) * p.value.toDouble()).toLong()
+    T("₹", 26, 500, L2.t4, modifier = Modifier.padding(top = 7.dp, end = 4.dp))
+    T(Money.group(Math.round(shown / 100.0)), 52, 600, color, ls = -0.04f, num = true, lh = 1.02f)
 }
 
 /** Grey segmented control: the picked segment is white with a small lift. */
 @Composable
 internal fun Segmented(items: List<String>, picked: Int, height: Int, size: Int, weight: Int, fill: Boolean, pickedColor: Color = L2.ink, modifier: Modifier = Modifier, onPick: (Int) -> Unit) {
-    Row(modifier.clip(CircleShape).background(Color(0xFFEEF0F3)).padding(3.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-        items.forEachIndexed { i, s ->
-            val on = i == picked
-            Box((if (fill) Modifier.weight(1f) else Modifier).height(height.dp).then(if (on) Modifier.shadow(2.dp, CircleShape, ambientColor = Color(0x2914171C), spotColor = Color(0x2914171C)) else Modifier)
-                .clip(CircleShape).background(if (on) Color.White else Color.Transparent).clickable { onPick(i) }.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-                T(s, size, weight, if (on) pickedColor else L2.t2, maxLines = 1)
+    // A1: one white pill that slides (200 ms) to the picked segment.
+    val xs = remember { androidx.compose.runtime.mutableStateMapOf<Int, Pair<Float, Int>>() }
+    val target = xs[picked]
+    val x = remember { Animatable(0f) }; val w = remember { Animatable(0f) }
+    var placed by remember { mutableStateOf(false) }
+    LaunchedEffect(target) {
+        if (target == null) return@LaunchedEffect
+        if (!placed) { x.snapTo(target.first); w.snapTo(target.second.toFloat()); placed = true }
+        else { launch { x.animateTo(target.first, tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)) }; w.animateTo(target.second.toFloat(), tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)) }
+    }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    Box(modifier.clip(CircleShape).background(Color(0xFFEEF0F3)).padding(3.dp)) {
+        if (target != null && picked >= 0) Box(Modifier.graphicsLayer { translationX = x.value }.width(with(density) { w.value.toDp() }).height(height.dp)
+            .shadow(2.dp, CircleShape, ambientColor = Color(0x2914171C), spotColor = Color(0x2914171C)).clip(CircleShape).background(Color.White))
+        Row(if (fill) Modifier.fillMaxWidth() else Modifier, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            items.forEachIndexed { i, s ->
+                val on = i == picked
+                val fg by androidx.compose.animation.animateColorAsState(if (on) pickedColor else L2.t2, tween(200), label = "seg")
+                Box((if (fill) Modifier.weight(1f) else Modifier).height(height.dp).onPlaced { c -> xs[i] = c.positionInParent().x to c.size.width }
+                    .clip(CircleShape).clickable { onPick(i) }.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                    T(s, size, weight, fg, maxLines = 1)
+                }
             }
         }
     }
@@ -128,7 +158,8 @@ internal class BarD(val v: Long, val fut: Boolean, val before: Boolean = false, 
 internal fun SpendBars(bars: List<BarD>, picked: Int?, catColor: Color?, gap: Int, radius: Int, animKey: Any) {
     val calm = animationsOff(LocalContext.current)
     val grow = remember(animKey) { Animatable(if (calm) 1f else 0f) }
-    LaunchedEffect(animKey) { grow.animateTo(1f, tween(1000, easing = CubicBezierEasing(.16f, 1f, .3f, 1f))) }
+    // A1: on a new period the bars cross-fade and grow in 300 ms.
+    LaunchedEffect(animKey) { grow.animateTo(1f, tween(300, easing = CubicBezierEasing(.16f, 1f, .3f, 1f))) }
     val past = bars.filter { !it.fut && !it.before }
     val max = (past.maxOfOrNull { it.v } ?: 0L).coerceAtLeast(1L)
     val avg = if (past.isNotEmpty()) past.sumOf { it.v } / past.size else 0L
@@ -139,9 +170,10 @@ internal fun SpendBars(bars: List<BarD>, picked: Int?, catColor: Color?, gap: In
                     val h = if (b.fut) 4f else maxOf(4f, 140f * b.v / max)
                     val dimmed = picked != null || catColor != null
                     val bg = when { b.fut -> Color.White; picked == i -> L2.ink; b.today && catColor == null -> L2.orange; dimmed -> L2.handle; else -> Color(0xFFB1B8C3) }
-                    val stagger = ((grow.value * (1f + bars.size * .018f)) - i * .018f).coerceIn(0f, 1f)
+                    val stagger = ((grow.value * (1f + bars.size * .006f)) - i * .006f).coerceIn(0f, 1f)
                     Box(Modifier.weight(1f).fillMaxHeight().then(if (b.click != null) Modifier.clickable(onClick = b.click) else Modifier).semantics { contentDescription = b.desc }, contentAlignment = Alignment.BottomCenter) {
-                        Box(Modifier.fillMaxWidth().height(h.dp).graphicsLayer { scaleY = stagger; transformOrigin = TransformOrigin(.5f, 1f) }.clip(RoundedCornerShape(radius.dp)).background(bg), contentAlignment = Alignment.BottomCenter) {
+                        val barBg by androidx.compose.animation.animateColorAsState(bg, tween(200), label = "bar")
+                        Box(Modifier.fillMaxWidth().height(h.dp).graphicsLayer { scaleY = stagger; alpha = .3f + .7f * grow.value; transformOrigin = TransformOrigin(.5f, 1f) }.clip(RoundedCornerShape(radius.dp)).background(barBg), contentAlignment = Alignment.BottomCenter) {
                             if (catColor != null && b.part != null && b.part > 0 && b.v > 0) Box(Modifier.fillMaxWidth().fillMaxHeight((b.part.toFloat() / b.v).coerceIn(0f, 1f)).background(catColor))
                         }
                     }
@@ -152,7 +184,7 @@ internal fun SpendBars(bars: List<BarD>, picked: Int?, catColor: Color?, gap: In
                 Canvas(Modifier.fillMaxWidth().height(2.dp).align(Alignment.BottomStart).offset(y = (-y).dp)) {
                     drawLine(Color(0xFFA3AAB6), Offset(0f, 0f), Offset(size.width, 0f), 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx())))
                 }
-                Box(Modifier.align(Alignment.BottomEnd).offset(y = (-(y + 4)).dp).clip(RoundedCornerShape(4.dp)).background(L2.grey).padding(start = 6.dp, end = 2.dp)) { T("avg " + shortRupees(avg), 12, 400, L2.t2) }
+                Box(Modifier.align(Alignment.BottomEnd).offset(y = (-(y + 4)).dp).clip(RoundedCornerShape(4.dp)).background(L2.grey).padding(start = 6.dp, end = 2.dp)) { T("avg " + Money.whole(avg), 12, 400, L2.t2, num = true, minSize = 9) }
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap.dp)) {
@@ -340,10 +372,13 @@ private fun MoneyOut(
         SpendBars(bars, picked, cat?.let { catColor(it) }, if (units.size <= 7) 10 else if (units.size <= 12) 6 else 3, if (units.size <= 12) 7 else 3, period to a)
     }
 
+    // A1: what's under the card cross-fades when a bar (or category) is picked.
+    val listIn = remember(picked, cat) { Animatable(0f) }
+    LaunchedEffect(picked, cat) { listIn.animateTo(1f, tween(250)) }
     if (pickedUnit != null && !byMonth) {
         // A picked day: its spends.
         val rows = data.inRange(pickedUnit.first, pickedUnit.first, data.txns.filter { Ledger.isListed(it) }).sortedByDescending { it.occurredAt }
-        Column {
+        Column(Modifier.graphicsLayer { alpha = listIn.value }) {
             T(if (rows.isEmpty()) "Nothing spent" else "${rows.size} " + if (rows.size == 1) "spend" else "spends", 17, 600, L2.ink, modifier = Modifier.padding(bottom = 4.dp))
             rows.forEachIndexed { i, t -> TxRow(t, i > 0) { onOpenTxn(t.id) } }
         }
@@ -368,7 +403,7 @@ private fun MoneyOut(
             listOf("Your biggest day was " to false, dLong(bd.key) to true, " at ${Money.whole(bd.value.sumOf { it.amountPaise })}, mostly " to false, Catalog.categoryName(tc.key) to true, (if (where != null) " at $where." else ".") to false)
         }
     }
-    if (insight != null) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    if (insight != null) Column(Modifier.graphicsLayer { alpha = listIn.value }, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(buildAnnotatedString { insight.forEach { (s, b) -> if (b) withStyle(SpanStyle(color = L2.ink, fontWeight = FontWeight.SemiBold)) { append(s) } else append(s) } },
             color = L2.t2, style = TextStyle(fontFamily = Geist, fontSize = 15.sp, lineHeight = 22.5.sp, fontFeatureSettings = TNUM))
         if (byMonth && pickedUnit != null) T("Show ${monthFull(YearMonth.from(pickedUnit.first))} by day", 14, 600, L2.ink, modifier = Modifier.clickable { onMonth(YearMonth.from(pickedUnit.first)) }.padding(vertical = 4.dp)
@@ -381,17 +416,17 @@ private fun MoneyOut(
         app.expenseslog.ui.home.EmptyCard(L2I.cal, "Nothing spent", "No spends in this period yet.", null, null) {}
         return
     }
-    Column {
+    Column(Modifier.graphicsLayer { alpha = .4f + .6f * listIn.value }) {
         T("Where it went", 17, 600, L2.ink, modifier = Modifier.padding(bottom = 4.dp))
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { WhereRing(segs, cat) { onCat(if (cat == it) null else it) } }
         segs.forEachIndexed { i, (k, v) ->
             if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(L2.line))
-            val open = cat == k
-            Row(Modifier.fillMaxWidth().clickable { onPick(null); onCat(if (open) null else k) }.padding(vertical = 11.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            val open = false // B1: a row opens the category's own page; the ring slice only highlights.
+            Row(Modifier.fillMaxWidth().clickable { onCategory(k, ringFrom, ringTo) }.padding(vertical = 11.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(catSoft(k)), contentAlignment = Alignment.Center) { Icon(iconVector(Catalog.icon(k)), null, tint = catColor(k), modifier = Modifier.size(18.dp)) }
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) { T(Catalog.categoryName(k), 15, 500, L2.ink, maxLines = 1); T(pct(v, total), 13, 400, L2.t3) }
                 T(Money.whole(v), 15, 600, L2.ink, num = true)
-                Chev(down = !open)
+                Chev()
             }
             if (open) {
                 val subs = spends.filter { it.categoryKey == k }.groupBy { it.subcategoryKey }.map { (s, l) -> s to l }.sortedByDescending { (_, l) -> l.sumOf { it.amountPaise } }

@@ -286,7 +286,7 @@ private fun Choice(title: String, sub: String, on: Boolean, onClick: () -> Unit)
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(12.dp), verticalAlignment = Alignment.Top) {
         RadioDot(on)
         Spacer(Modifier.width(12.dp))
-        Column {
+        Column(Modifier.weight(1f)) {
             Text(title, style = KType.rowMedium, color = K.ink)
             Text(sub, style = KType.meta.copy(fontSize = 13.sp), color = K.text3)
         }

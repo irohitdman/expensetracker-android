@@ -124,14 +124,11 @@ internal fun NoteRow(note: String, onClick: () -> Unit) {
 @Composable
 internal fun NoteEditor(value: String, onChange: (String) -> Unit, onDone: () -> Unit) {
     val fr = remember { FocusRequester() }
-    LaunchedEffect(Unit) { fr.requestFocus() }
+    LaunchedEffect(Unit) { kotlinx.coroutines.delay(60); runCatching { fr.requestFocus() } }
     Column(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        T("Note", 15, 400, T635)
-        val s = RoundedCornerShape(16.dp)
-        var tv by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(value, androidx.compose.ui.text.TextRange(value.length))) }
-        LaunchedEffect(value) { if (value != tv.text) tv = androidx.compose.ui.text.input.TextFieldValue(value, androidx.compose.ui.text.TextRange(value.length)) }
-        BasicTextField(tv, { tv = it; onChange(it.text) }, Modifier.fillMaxWidth().focusRequester(fr).heightIn(min = 64.dp).clip(s).background(Color(0xFFF1F2F4)).then(Modifier).padding(horizontal = 14.dp, vertical = 12.dp),
-            textStyle = TextStyle(fontFamily = Geist, fontSize = 16.sp, lineHeight = 22.sp, color = C.ink), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { onDone() }))
+        T("Note", 13, 400, app.expenseslog.ui.l2.L2.t3)
+        // P4: every key counts straight away; Done, Back, closing the keyboard or tapping elsewhere all keep the text.
+        app.expenseslog.ui.l2.L2Field(value, onChange, "Add a note", singleLine = false, minLines = 2, weight = 400, focusRequester = fr, onDone = onDone)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("Work" to "#work", "Shared" to "#shared", "Gift" to "#gift", "To claim back" to "#claim").forEach { (l, tag) ->
                 Box(Modifier.height(32.dp).clip(CircleShape).background(C.line2).clickable { onChange((value.trimEnd() + " " + tag).trimStart()) }.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) { T(l, 13, 500, maxLines = 1) }
@@ -176,7 +173,7 @@ fun TxDetailScreen(id: Long, vm: KharchaViewModel, openCategory: Boolean, onBack
     var pickCat by remember(t.id) { mutableStateOf(t.categoryKey.takeIf { it != "uncategorized" }) }
     var pickSub by remember(t.id) { mutableStateOf(t.subcategoryKey) }
     var always by remember(t.id) { mutableStateOf(false) }
-    var renameAll by remember { mutableStateOf(true) }
+    var renameAll by remember { mutableStateOf(false) } // E7 board PM-Tx-Rename: off until switched on
     var payeeCount by remember { mutableStateOf(0) }
     var smsBody by remember { mutableStateOf<String?>(null) }
     var smsSender by remember { mutableStateOf<String?>(null) }
@@ -190,25 +187,27 @@ fun TxDetailScreen(id: Long, vm: KharchaViewModel, openCategory: Boolean, onBack
     }
     var mode by remember { mutableStateOf<String?>(null) } // amount / name / note
     var draft by remember { mutableStateOf("") }
+    var amountBefore by remember { mutableStateOf(0L) }
     var sheet by remember { mutableStateOf(if (openCategory) "category" else null as String?) }
     var pendingPick by remember { mutableStateOf<Pair<String, String?>?>(null) }
     var pickDate by remember { mutableStateOf(false) }
     val title0 = Ledger.title(base)
-    val dirty = amount != base.amountPaise || name != title0 || note != base.note.orEmpty() || at != base.occurredAt
+    val newName = name.trim().takeIf { it.isNotEmpty() && it != title0 }
+    val dirty = amount != base.amountPaise || newName != null || note.trim() != base.note.orEmpty() || at != base.occurredAt
     fun save(after: () -> Unit = {}) {
-        vm.updateDetails(t.id, amount, name.takeIf { it != title0 }, note, at, renameAll)
+        vm.updateDetails(t.id, amount, newName, note.trim(), at, renameAll)
         after()
     }
-    fun goBack() { if (dirty && mode == null) sheet = "discard" else onBack() }
-    BackHandler(enabled = dirty && mode == null && sheet == null) { goBack() }
+    fun goBack() { if (dirty) sheet = "discard" else onBack() }
+    BackHandler(enabled = dirty && sheet == null) { goBack() }
     val bank = vm.instrumentLabel(t.instrumentId)
     val ready = !waiting || (pickCat != null && pickSub != null)
     val editing = mode != null
-    // Closing the keyboard with Back finishes a note, so the Save bar comes back.
-    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-    val imeUp = androidx.compose.foundation.layout.WindowInsets.isImeVisible
+    // P4: what's typed is already kept, so closing the keyboard (Back, swipe, Done) just ends the edit and
+    // the Save bar comes back. The bar hides only while the keyboard is actually up.
+    val imeUp = app.expenseslog.ui.l2.imeVisible()
     var imeSeen by remember { mutableStateOf(false) }
-    LaunchedEffect(imeUp) { if (imeUp) imeSeen = true else if (imeSeen) { imeSeen = false; if (mode == "note") mode = null } }
+    LaunchedEffect(imeUp) { if (imeUp) imeSeen = true else if (imeSeen) { imeSeen = false; mode = null } }
 
     val X = app.expenseslog.ui.l2.L2
     val I = app.expenseslog.ui.l2.L2I
@@ -227,21 +226,21 @@ fun TxDetailScreen(id: Long, vm: KharchaViewModel, openCategory: Boolean, onBack
                     val commit = { Money.parse(draft)?.takeIf { it > 0 }?.let { amount = it }; mode = null }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Row(Modifier.weight(1f).heightIn(min = 60.dp).solidUnderline(), verticalAlignment = Alignment.Top) {
-                            T("₹", 28, 500, X.t2, modifier = Modifier.padding(top = 7.dp, end = 4.dp))
+                            T("₹", 26, 500, X.t2, modifier = Modifier.padding(top = 7.dp, end = 4.dp))
                             var av by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(draft, androidx.compose.ui.text.TextRange(draft.length))) }
-                            BasicTextField(av, { v -> val cl = v.text.filter { it.isDigit() || it == '.' }.take(10); av = v.copy(text = cl); draft = cl }, Modifier.focusRequester(fr).weight(1f),
+                            BasicTextField(av, { v -> val cl = v.text.filter { it.isDigit() || it == '.' }.take(10); av = v.copy(text = cl); draft = cl; Money.parse(cl)?.takeIf { it > 0 }?.let { amount = it } }, Modifier.focusRequester(fr).weight(1f),
                                 singleLine = true, cursorBrush = androidx.compose.ui.graphics.SolidColor(X.orange),
-                                textStyle = TextStyle(fontFamily = Geist, fontSize = 56.sp, lineHeight = 57.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.04).em, fontFeatureSettings = TNUM, color = X.ink),
+                                textStyle = TextStyle(fontFamily = Geist, fontSize = 52.sp, lineHeight = 53.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.04).em, fontFeatureSettings = TNUM, color = X.ink),
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { commit() }))
                         }
                         Box(Modifier.size(44.dp).clip(CircleShape).background(X.ink).clickable { commit() }, contentAlignment = Alignment.Center) { Icon(I.check, "Save the amount", tint = Color.White, modifier = Modifier.size(18.dp)) }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         T(if (smsAmount != null) "SMS said " + Money.format(smsAmount!!) else "Type the right amount", 13, 400, X.t2)
-                        T("Cancel", 13, 600, X.ink, modifier = Modifier.clickable { mode = null }.padding(4.dp))
+                        T("Cancel", 13, 600, X.ink, modifier = Modifier.clickable { amount = amountBefore; mode = null }.padding(4.dp))
                     }
                 } else {
-                    app.expenseslog.ui.l2.TxAmount(rupeesText(amount), if (t.isCredit) X.green else X.ink) { draft = (amount / 100).toString() + if (amount % 100 != 0L) ".%02d".format(amount % 100) else ""; mode = "amount" }
+                    app.expenseslog.ui.l2.TxAmount(rupeesText(amount), if (t.isCredit) X.green else X.ink) { amountBefore = amount; draft = (amount / 100).toString() + if (amount % 100 != 0L) ".%02d".format(amount % 100) else ""; mode = "amount" }
                     val orig = smsAmount
                     if (orig != null && amount != orig) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Box(Modifier.height(24.dp).clip(CircleShape).background(X.near.bg).padding(horizontal = 9.dp), contentAlignment = Alignment.Center) { T("Edited", 12, 600, X.near.fg) }
@@ -254,28 +253,35 @@ fun TxDetailScreen(id: Long, vm: KharchaViewModel, openCategory: Boolean, onBack
                     notCounted(t)?.let { Box(Modifier.height(28.dp).clip(CircleShape).background(Color.White).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) { T(it, 13, 600, X.t2) } }
                 }
             }
+            // E7 (boards PM-Tx-Detail, PM-Tx-Rename, PM-Tx-Note): Title and Note are tone fields that focus in place.
+            // What's typed counts at once (P4); Rename shows its switch under the field, Note its #tag chips.
+            app.expenseslog.ui.l2.ClearFocusWhenImeCloses()
+            var titleFocus by remember { mutableStateOf(false) }
+            var noteFocus by remember { mutableStateOf(false) }
             Column {
-                if (mode == "name") {
-                    val fr = remember { FocusRequester() }; LaunchedEffect(Unit) { fr.requestFocus() }
-                    var nv by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(draft, androidx.compose.ui.text.TextRange(draft.length))) }
-                    Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        T("Title", 13, 400, X.t3)
-                        BasicTextField(nv, { nv = it; draft = it.text }, Modifier.focusRequester(fr).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.White)
-                            .border(2.dp, X.ink, RoundedCornerShape(16.dp)).padding(horizontal = 14.dp, vertical = 14.dp),
-                            singleLine = true, textStyle = TextStyle(fontFamily = Geist, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = X.ink),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { if (draft.isNotBlank()) name = draft.trim(); mode = null }))
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            if (t.payeeKey != null) Row(Modifier.weight(1f).heightIn(min = 36.dp).clickable { renameAll = !renameAll }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                app.expenseslog.ui.kit.CheckBox(renameAll); T("Every spend from " + (t.vpa ?: Ledger.title(base)), 13, 400, X.t2, maxLines = 1)
-                            } else Spacer(Modifier.weight(1f))
-                            T("Done", 14, 600, X.ink, modifier = Modifier.clickable { if (draft.isNotBlank()) name = draft.trim(); mode = null }.padding(8.dp))
+                app.expenseslog.ui.l2.L2Field(name, { name = it }, "Add a title", fieldLabel = "Title", label = "Title", modifier = Modifier.padding(top = 4.dp, bottom = 14.dp),
+                    onFocus = { titleFocus = it },
+                    below = if (t.payeeKey != null && payeeCount > 1 && (titleFocus || name.trim() != title0)) ({
+                        Row(Modifier.fillMaxWidth().padding(top = 6.dp, start = 4.dp).clickable { renameAll = !renameAll }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                T("Rename all $payeeCount from " + (t.vpa ?: title0), 15, 600, X.ink, maxLines = 1)
+                                T(if (renameAll) "On: every spend from here gets this name" else "Off: only this spend changes", 13, 400, X.t2, maxLines = 1)
+                            }
+                            app.expenseslog.ui.l2.L2Switch(renameAll) { renameAll = it }
                         }
-                    }
-                } else app.expenseslog.ui.l2.FieldRow(app.expenseslog.ui.l2.L2I.titleT, "Title", name, "Add a title", top = false) { draft = name; mode = "name" }
+                    }) else null)
                 app.expenseslog.ui.l2.FieldRow(app.expenseslog.ui.kit.modeIconVector(PaymentModes.byKey(PaymentModes.keyOf(t)).icon), if (t.isCredit) "Received in" else "Paid with", vm.paidWithLabel(t), "Pick how it was paid",
                     sub = app.expenseslog.ui.payment.paidWithNote(t, smsBody)) { sheet = "mode" }
-                if (mode == "note") { Box(Modifier.fillMaxWidth().height(1.dp).background(X.line)); NoteEditor(draft, { draft = it }) { note = draft.trim(); mode = null } }
-                else app.expenseslog.ui.l2.FieldRow(L.Description, "Note", note, "Add a note") { draft = note; mode = "note" }
+                app.expenseslog.ui.l2.L2Field(note, { note = it }, "Add a note", fieldLabel = "Note", label = "Note", singleLine = false, minLines = 2, minHeight = 84,
+                    imeAction = ImeAction.Default, modifier = Modifier.padding(top = 4.dp), onFocus = { noteFocus = it },
+                    below = if (noteFocus) ({
+                        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                        androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("#work", "#shared", "#gift", "#to-claim-back").forEach { tag ->
+                                Box(Modifier.height(32.dp).clip(CircleShape).background(X.grey).clickable { if (!note.contains(tag)) note = (note.trimEnd() + " " + tag).trimStart() }.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) { T(tag, 13, 500, X.ink, maxLines = 1) }
+                            }
+                        }
+                    }) else null)
                 if (waiting && t.payeeKey != null) {
                     val person = Categorish.person(t)
                     app.expenseslog.ui.l2.AlwaysRow(name, if (person) "Off for people, since you pay them for different things." else "On for shops and apps. New $name SMS will be filled the same way.", always) { always = it }
@@ -285,7 +291,7 @@ fun TxDetailScreen(id: Long, vm: KharchaViewModel, openCategory: Boolean, onBack
                 app.expenseslog.ui.l2.SmsCard(bank?.substringBefore(" ••")?.let { "$it Bank" } ?: (smsSender ?: "Bank")) { app.expenseslog.ui.payment.SmsWithEvidence(body, PaymentModes.keyOf(t)) }
             }
         }
-        if (!editing && sheet == null) Box(Modifier.align(Alignment.BottomCenter)) {
+        if (!imeUp && sheet == null) Box(Modifier.align(Alignment.BottomCenter)) {
             if (waiting) app.expenseslog.ui.l2.TxFooter(
                 if (!ready) "Pick a category and its type to approve." else if (always) "Saves this and uses it every time for $name." else "Just this one. Kharcha will ask again next time you pay $name.",
                 "Not a spend", "Approve", ready,

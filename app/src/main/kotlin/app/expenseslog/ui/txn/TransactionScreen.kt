@@ -71,7 +71,7 @@ fun ChangeCategorySheet(t: TransactionEntity, onClose: () -> Unit, onSave: (Stri
 
 @Composable
 private fun SmallChip(text: String, icon: ImageVector, on: Boolean, onClick: () -> Unit) {
-    Row(Modifier.height(34.dp).clip(CircleShape).background(if (on) C.ink else C.white).then(if (on) Modifier else Modifier.border(1.dp, C.ring, CircleShape)).clickable(onClick = onClick).padding(horizontal = 12.dp),
+    Row(Modifier.height(34.dp).clip(CircleShape).background(if (on) C.ink else C.line2).clickable(onClick = onClick).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Icon(icon, null, tint = if (on) C.white else C.ink, modifier = Modifier.size(16.dp))
         T(text, 13, 500, if (on) C.white else C.ink, maxLines = 1)
@@ -85,11 +85,13 @@ fun ApplyToSheet(t: TransactionEntity, cat: String, sub: String?, others: Int, o
     val name = Ledger.title(t).substringBefore(" · ")
     val label = Catalog.label(cat, sub)
     KSheet(onClose) { CanvasSized { Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        CSheetHead("Use $label for $name?", "You have $others other $name payment" + if (others == 1) "." else "s.", onClose)
-        Column {
-            CRadio("Only this one", "The rest stay as they are", choice == ApplyTo.ONLY_THIS, { choice = ApplyTo.ONLY_THIS })
-            CRadio("This and future $name payments", "New $name SMS go straight to $label", choice == ApplyTo.THIS_AND_FUTURE, { choice = ApplyTo.THIS_AND_FUTURE })
-            CRadio("All past and future", "Also changes the $others earlier payment" + if (others == 1) "" else "s", choice == ApplyTo.ALL_PAST_AND_FUTURE, { choice = ApplyTo.ALL_PAST_AND_FUTURE }, divider = false)
+        // E2 (board Tx-ApplyTo): outlined option cards, ring on the left.
+        val from = t.vpa ?: name
+        CSheetHead("Use $label for these?", "$others other spend" + (if (others == 1) "" else "s") + " came from $from.", onClose)
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            app.expenseslog.ui.l2.OptionCard("Only this one", "The other $others stay" + (if (others == 1) "s" else "") + " as " + (if (others == 1) "it is." else "they are."), choice == ApplyTo.ONLY_THIS) { choice = ApplyTo.ONLY_THIS }
+            app.expenseslog.ui.l2.OptionCard("This and future from $from", "New SMS to $from go straight to $label. Saved as a rule.", choice == ApplyTo.THIS_AND_FUTURE) { choice = ApplyTo.THIS_AND_FUTURE }
+            app.expenseslog.ui.l2.OptionCard("All past and future", "Also changes the $others earlier spend" + if (others == 1) "." else "s.", choice == ApplyTo.ALL_PAST_AND_FUTURE) { choice = ApplyTo.ALL_PAST_AND_FUTURE }
         }
         CButton("Save") { onApply(choice) }
     } } }
@@ -131,7 +133,7 @@ fun SplitSheet(t: TransactionEntity, onClose: () -> Unit, onSave: (List<LedgerRe
                     if (c != null) Row(Modifier.height(40.dp).widthIn(max = 200.dp).clip(CircleShape).background(catSoft(c)).clickable { picking = p }.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Icon(iconVector(Catalog.icon(c)), null, tint = catColor(c), modifier = Modifier.size(16.dp))
                         T(if (filled(p)) Catalog.label(c, p.sub) else Catalog.categoryName(c) + " › pick one", 14, 600, catColor(c), maxLines = 1)
-                    } else Box(Modifier.height(40.dp).clip(CircleShape).background(C.white).border(1.dp, C.ring, CircleShape).clickable { picking = p }.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) { T("Pick category", 14, 600, maxLines = 1) }
+                    } else Box(Modifier.height(40.dp).clip(CircleShape).background(C.line2).clickable { picking = p }.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) { T("Pick category", 14, 600, maxLines = 1) }
                     Box(Modifier.size(44.dp).clip(CircleShape).clickable(enabled = parts.size > 2) { parts.remove(p) }, contentAlignment = Alignment.Center) {
                         Icon(L.Close, "Remove part", tint = if (parts.size > 2) Color(0xFF5A6271) else C.disabled, modifier = Modifier.size(18.dp))
                     }
@@ -164,23 +166,34 @@ fun SplitSheet(t: TransactionEntity, onClose: () -> Unit, onSave: (List<LedgerRe
 /** 7.8 Not a spend. */
 @Composable
 fun NotSpendingSheet(t: TransactionEntity, onClose: () -> Unit, onSave: (NotSpending, Boolean) -> Unit) {
-    var kind by remember { mutableStateOf(NotSpending.OWN_ACCOUNT) }
+    var kind by remember { mutableStateOf<NotSpending?>(null) }
     var always by remember { mutableStateOf(false) }
-    KSheet(onClose) { CanvasSized { Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        CSheetHead("This isn’t spending", "It still shows in Search but won’t count in your totals.", onClose)
+    // E2 (board NotExpense): icon rows with the ring on the right, nothing picked at first, Save once one is.
+    KSheet(onClose) { CanvasSized { Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        CSheetHead("This isn’t spending", "It stays in search but leaves your totals.", onClose)
         Column {
-            CRadio("Transfer to my own account", "Moving money between your accounts", kind == NotSpending.OWN_ACCOUNT, { kind = NotSpending.OWN_ACCOUNT })
-            CRadio("Card bill payment", "Paying off a credit card you already track", kind == NotSpending.CARD_BILL, { kind = NotSpending.CARD_BILL })
-            CRadio("Refund", "Money coming back for something you bought", kind == NotSpending.REFUND, { kind = NotSpending.REFUND })
-            CRadio("Not a spend", "Anything else that shouldn’t count", kind == NotSpending.NOT_EXPENSE, { kind = NotSpending.NOT_EXPENSE }, divider = false)
+            listOf(
+                Triple(NotSpending.OWN_ACCOUNT, L.SwapHoriz, "Transfer to my own account" to "Moving money between your accounts"),
+                Triple(NotSpending.CARD_BILL, L.CreditCard, "Card bill payment" to "Paying off a card you already track"),
+                Triple(NotSpending.REFUND, L.CallReceived, "Refund" to "Money back for something you bought"),
+                Triple(NotSpending.NOT_EXPENSE, L.CircleSlash, "Something else" to "Anything that shouldn’t count"),
+            ).forEachIndexed { i, (k, icon, text) ->
+                if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFECEEF2)))
+                Row(Modifier.fillMaxWidth().clickable { kind = k }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Box(Modifier.size(40.dp).clip(CircleShape).background(Color(0xFFF1F2F4)), contentAlignment = Alignment.Center) { Icon(icon, null, tint = C.ink, modifier = Modifier.size(19.dp)) }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) { T(text.first, 15, 600); T(text.second, 13, 400, C.t3) }
+                    app.expenseslog.ui.l2.RadioMark(kind == k)
+                }
+            }
         }
-        if (t.payeeKey != null) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(C.line2).padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (t.payeeKey != null) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color(0xFFF1F2F4)).padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                T("Do this for " + Ledger.title(t) + " from now on", 15, 500)
+                T("Do this for " + Ledger.title(t) + " from now on", 15, 600)
                 T("Saves a rule you can change in Settings", 13, 400, C.t3)
             }
             CSwitch(always) { always = it }
         }
-        CButton("Save") { onSave(kind, always) }
+        if (kind == null) T("Pick what it was to save.", 13, 400, C.t3, align = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth())
+        CButton("Save", enabled = kind != null) { kind?.let { onSave(it, always) } }
     } } }
 }

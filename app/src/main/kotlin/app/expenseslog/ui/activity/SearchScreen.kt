@@ -2,6 +2,7 @@ package app.expenseslog.ui.activity
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import app.expenseslog.ui.l2.searchShared
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -10,6 +11,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DateRangePicker
@@ -106,13 +108,19 @@ fun SearchScreen(txns: List<TransactionEntity>, pendingCount: Int, today: LocalD
         item {
             Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 14.dp, end = 22.dp, top = 22.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onBack), contentAlignment = Alignment.Center) { Icon(app.expenseslog.ui.l2.L2I.back, "Back", tint = C.ink, modifier = Modifier.size(20.dp)) }
-                Row(Modifier.weight(1f).height(48.dp).clip(CircleShape).background(Color(0xFFF1F2F4)).padding(start = 16.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                var searchFocused by remember { mutableStateOf(false) }
+                // E6 tone: #EAECEF at rest, #DFE2E7 while typing, no outline, orange caret; the placeholder fades.
+                val sBg by androidx.compose.animation.animateColorAsState(if (searchFocused) app.expenseslog.ui.l2.Tone.focused else app.expenseslog.ui.l2.Tone.rest, androidx.compose.animation.core.tween(150), label = "sb")
+                Row(Modifier.weight(1f).searchShared().height(48.dp).clip(CircleShape).background(sBg).padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(L.Search, null, tint = T635, modifier = Modifier.size(18.dp))
                     Box(Modifier.weight(1f)) {
-                        if (query.isEmpty()) T("Search spends", 16, 400, Color(0xFF8E95A2), maxLines = 1)
-                        BasicTextField(query, { query = it }, singleLine = true, textStyle = TextStyle(fontFamily = Geist, fontSize = 16.sp, color = C.ink), cursorBrush = SolidColor(C.orange), modifier = Modifier.fillMaxWidth().focusRequester(focus))
+                        if (query.isEmpty()) T("Search spends", 16, 400, Color(0xFF8E95A2).copy(alpha = if (searchFocused) .6f else 1f), maxLines = 1)
+                        BasicTextField(query, { query = it }, singleLine = true, textStyle = TextStyle(fontFamily = Geist, fontSize = 16.sp, color = C.ink), cursorBrush = SolidColor(C.orange), modifier = Modifier.fillMaxWidth().focusRequester(focus).onFocusChanged { searchFocused = it.isFocused },
+                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search))
                     }
-                    if (query.isNotEmpty()) Box(Modifier.size(28.dp).clip(CircleShape).background(Color(0xFFE1E4E9)).clickable { query = "" }, contentAlignment = Alignment.Center) { Icon(L.Close, "Clear search", tint = C.ink, modifier = Modifier.size(14.dp)) }
+                    if (query.isNotEmpty()) Box(Modifier.size(44.dp).clip(CircleShape).clickable { query = "" }, contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(24.dp).clip(CircleShape).background(app.expenseslog.ui.l2.Tone.clear), contentAlignment = Alignment.Center) { Icon(app.expenseslog.ui.l2.L2I.close, "Clear search", tint = Color.White, modifier = Modifier.size(12.dp)) }
+                    }
                 }
                 Round(L.ListFilter, "Filters", filters.any) { sheet = true }
             }
@@ -279,6 +287,6 @@ private fun incomeIcon(name: String): ImageVector = when (name) { "Salary" -> mo
 
 /** Picked chips turn dark, with no tick. */
 @Composable private fun Fc(label: String, icon: ImageVector, tint: Color, on: Boolean, onClick: () -> Unit) =
-    Row(Modifier.height(38.dp).clip(CircleShape).background(if (on) C.ink else C.white).then(if (on) Modifier else Modifier.border(1.dp, C.ring, CircleShape)).clickable(onClick = onClick).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(Modifier.height(38.dp).clip(CircleShape).background(if (on) C.ink else C.line2).clickable(onClick = onClick).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Icon(icon, null, tint = if (on) C.white else tint, modifier = Modifier.size(16.dp)); T(label, 14, 500, if (on) C.white else C.ink, maxLines = 1)
     }

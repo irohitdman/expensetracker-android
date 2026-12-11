@@ -704,14 +704,16 @@ private fun PasswordField(label: String, value: String, onChange: (String) -> Un
     var show by remember { mutableStateOf(false) }
     var focused by remember { mutableStateOf(false) }
     val X = L2
-    T(label, 13, 600, X.t2)
+    // E6 tone: no outline; the fill and the label carry the state.
+    val tone = app.expenseslog.ui.l2.Tone
+    T(label, 13, if (focused || error) 600 else 500, if (error) tone.errorText else if (focused) X.ink else tone.label, modifier = Modifier.padding(horizontal = 4.dp))
     VGap(6.dp)
-    Row(Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(16.dp)).background(Color.White)
-        .border(if (focused || error) 2.dp else 1.dp, if (error) X.over.fg else if (focused) X.ink else X.line2, RoundedCornerShape(16.dp)).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(16.dp)).background(if (error) tone.error else if (focused) tone.focused else tone.rest)
+        .padding(start = 16.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         BasicTextField(
             value, onChange, singleLine = true,
             textStyle = KType.body.copy(fontSize = 18.sp, color = X.ink, letterSpacing = if (show) 0.sp else 3.sp),
-            cursorBrush = SolidColor(X.ink),
+            cursorBrush = SolidColor(X.orange),
             visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
             modifier = Modifier.weight(1f).onFocusChanged { focused = it.isFocused },
@@ -719,7 +721,7 @@ private fun PasswordField(label: String, value: String, onChange: (String) -> Un
         Icon(if (show) L.VisibilityOff else L.Visibility, if (show) "Hide" else "Show", tint = X.t4,
             modifier = Modifier.size(20.dp).clickable { show = !show })
     }
-    if (hint != null) { VGap(6.dp); T(hint, 12, 400, if (error) X.over.fg else X.t3) }
+    if (hint != null) { VGap(6.dp); T(hint, 13, 400, if (error) tone.errorText else X.t3, modifier = Modifier.padding(horizontal = 4.dp)) }
 }
 
 class ExportDone(val name: String, val where: String, val uri: Uri?, val sheets: Int, val size: Long, val rows: Int, val restorable: Boolean, val cats: String = "", val rules: Int = 0, val budgets: Int = 0)
@@ -823,7 +825,7 @@ private fun RadioOption(title: String, sub: String, on: Boolean, onClick: () -> 
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(12.dp), verticalAlignment = Alignment.Top) {
         app.expenseslog.ui.kit.RadioDot(on)
         Spacer(Modifier.width(12.dp))
-        Column {
+        Column(Modifier.weight(1f)) {
             Text(title, style = KType.rowMedium, color = K.ink)
             Text(sub, style = KType.meta.copy(fontSize = 13.sp), color = K.text3)
         }

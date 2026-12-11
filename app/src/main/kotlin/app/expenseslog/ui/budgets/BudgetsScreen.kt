@@ -76,7 +76,11 @@ private fun fast(s: BudgetStatus) = !s.over && s.percent / 100f > paceNow + .05f
 private fun Bar(fraction: Float, color: Color, pace: Float?, height: Int) {
     BoxWithConstraints(Modifier.fillMaxWidth().height((height + 6).dp), contentAlignment = Alignment.CenterStart) {
         Box(Modifier.fillMaxWidth().height(height.dp).clip(CircleShape).background(Color(0x1414171C)))
-        if (fraction > 0f) Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).height(height.dp).clip(CircleShape).background(color))
+        // A3: budget bars grow from the left when the screen opens (1.1 s, kh-fill), and glide to a new value.
+        val calm = app.expenseslog.ui.l2.animationsOff(androidx.compose.ui.platform.LocalContext.current)
+        val grow = remember { androidx.compose.animation.core.Animatable(if (calm) fraction else 0f) }
+        LaunchedEffect(fraction) { grow.animateTo(fraction, androidx.compose.animation.core.tween(1100, 150, androidx.compose.animation.core.CubicBezierEasing(.16f, 1f, .3f, 1f))) }
+        if (grow.value > 0f) Box(Modifier.fillMaxWidth(grow.value.coerceIn(0f, 1f)).height(height.dp).clip(CircleShape).background(color))
         // L2 rule (30 Nov, 9.1): no pace ticks on budget bars, anywhere. The bar is a plain fill.
     }
 }
@@ -201,14 +205,15 @@ private fun OverallCard(s: BudgetStatus, ym: YearMonth, today: LocalDate, txns: 
     val st = when { past && s.over -> X.over; past -> X.track; next -> X.neutral; s.over -> X.over; s.percent >= 90 -> X.near; else -> X.track }
     val chipText = when { past && s.over -> "Over budget"; past -> "Under budget"; next -> null; s.over -> "Over budget"; s.percent >= 90 -> "Near budget"; else -> "On track" }
     Column(Modifier.padding(horizontal = 22.dp).fillMaxWidth().clip(RoundedCornerShape(32.dp)).background(st.bg).padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(Modifier.fillMaxWidth().clickable(enabled = !past, onClick = onEdit), verticalAlignment = Alignment.Top) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                T("Spent of " + Money.whole(s.budget.amountPaise), 15, 500, st.t2)
-                Row(verticalAlignment = Alignment.Top) { T("₹", 28, 500, st.t2, modifier = Modifier.padding(top = 6.dp, end = 4.dp)); T(Money.group(Math.round(s.spentPaise / 100.0)), 56, 600, X.ink, ls = -0.045f, num = true, lh = 1f) }
+        // P5: the chip sits on the label line; the amount takes the full card width and shrinks if it must.
+        Column(Modifier.fillMaxWidth().clickable(enabled = !past, onClick = onEdit), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 28.dp), verticalAlignment = Alignment.CenterVertically) {
+                T("Spent of " + Money.whole(s.budget.amountPaise), 15, 500, st.t2, maxLines = 1, modifier = Modifier.weight(1f))
+                if (chipText != null) Row(Modifier.height(28.dp).clip(CircleShape).background(Color.White).padding(start = 10.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(st.dot)); T(chipText, 13, 600, st.fg, maxLines = 1)
+                }
             }
-            if (chipText != null) Row(Modifier.height(28.dp).clip(CircleShape).background(Color.White).padding(start = 10.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                Box(Modifier.size(8.dp).clip(CircleShape).background(st.dot)); T(chipText, 13, 600, st.fg)
-            }
+            Row(verticalAlignment = Alignment.Top) { T("₹", 26, 500, st.t2, modifier = Modifier.padding(top = 7.dp, end = 4.dp)); T(Money.group(Math.round(s.spentPaise / 100.0)), 52, 600, X.ink, ls = -0.045f, num = true, lh = 1f, minSize = 32) }
         }
         val dleft = if (now) len - today.dayOfMonth else 0
         androidx.compose.material3.Text(buildAnnotatedString {
@@ -363,7 +368,7 @@ fun SetBudgetSheet(key: String, ym: YearMonth, existing: BudgetEntity?, hint: St
                 OptionRow(L.NotificationsNone, "Warn me at $pct%", "When " + (if (overall) "spending" else Catalog.categoryName(key)) + " reaches " + Money.whole(rupees * pct), warn) { warn = it }
                 if (warn) Row(Modifier.padding(start = 52.dp, bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf(70, 80, 90).forEach { v ->
                     val on = v == pct
-                    Box(Modifier.height(36.dp).clip(CircleShape).background(if (on) C.ink else C.white).then(if (on) Modifier else Modifier.border(1.dp, C.ring, CircleShape)).clickable { pct = v }.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) { T("$v%", 14, 600, if (on) C.white else C.ink) }
+                    Box(Modifier.height(36.dp).clip(CircleShape).background(if (on) C.ink else C.white).clickable { pct = v }.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) { T("$v%", 14, 600, if (on) C.white else C.ink) }
                 } }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -470,7 +475,7 @@ private fun ForecastSheet(s: BudgetStatus, txns: List<TransactionEntity>, ym: Ye
         }
         val c1 = ease(300, 1100)
         Column(Modifier.fillMaxWidth().rise(0), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            T(Money.short(n(projected, c1)), 46, 600, ls = -0.03f, num = true)
+            T(Money.whole(n(projected, c1)), 46, 600, ls = -0.03f, num = true, minSize = 26)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 T("$upto of $days days", 14, 400, T635)
                 if (prevByNow > 0) StatusChip(chipVs(n(spent - prevByNow, c1), short(prev) + " by now"))
@@ -497,7 +502,7 @@ private fun ForecastSheet(s: BudgetStatus, txns: List<TransactionEntity>, ym: Ye
             }
         }
         Row(Modifier.fillMaxWidth().rise(2), horizontalArrangement = Arrangement.SpaceBetween) { T("1 " + short(ym), 11, 500, C.t3); T("15", 11, 500, C.t3); T("$days " + short(ym), 11, 500, C.t3) }
-        Row(Modifier.fillMaxWidth().rise(3), horizontalArrangement = Arrangement.SpaceBetween) { Legend(C.ink, "Spent"); Legend(C.ink.copy(alpha = .7f), "Forecast · " + Money.short(projected)); Legend(Color(0xFFC5CAD3), "Budget · " + Money.short(budget)) }
+        Row(Modifier.fillMaxWidth().rise(3), horizontalArrangement = Arrangement.SpaceBetween) { Legend(C.ink, "Spent"); Legend(C.ink.copy(alpha = .7f), "Forecast · " + Money.whole(projected)); Legend(Color(0xFFC5CAD3), "Budget · " + Money.whole(budget)) }
         val c2 = ease(580, 1000)
         Column(Modifier.rise(4), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { FTile("Spent so far", n(spent, c2), Modifier.weight(1f)); FTile("Daily average", n(if (upto > 0) spent / upto else 0, c2), Modifier.weight(1f)) }
@@ -507,7 +512,7 @@ private fun ForecastSheet(s: BudgetStatus, txns: List<TransactionEntity>, ym: Ye
 }
 
 @Composable
-private fun Legend(c: Color, label: String) = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) { Box(Modifier.width(16.dp).height(2.5.dp).background(c)); T(label, 12, 400, T635) }
+private fun Legend(c: Color, label: String) = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) { Box(Modifier.width(16.dp).height(2.5.dp).background(c)); T(label, 12, 400, T635, num = true, minSize = 9) }
 
 @Composable
 private fun FTile(k: String, v: Long, modifier: Modifier) =

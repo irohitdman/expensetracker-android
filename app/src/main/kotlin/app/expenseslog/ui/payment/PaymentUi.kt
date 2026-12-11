@@ -96,7 +96,11 @@ fun accountsFor(modeKey: String, all: List<InstrumentEntity>): List<InstrumentEn
  * Your own, each with a radio. "Add a mode or account" at the bottom.
  */
 @Composable
-fun PaidWithSheet(vm: KharchaViewModel, mode: String, account: Long?, onPick: (String, Long?) -> Unit, onClose: () -> Unit) {
+fun PaidWithSheet(vm: KharchaViewModel, mode0: String, account0: Long?, onPick: (String, Long?) -> Unit, onClose: () -> Unit) {
+    // 6.3 (0.10.1): a tap picks a row; Done at the bottom confirms, as on the board.
+    var mode by remember { mutableStateOf(mode0) }
+    var account by remember { mutableStateOf(account0) }
+    val pick: (String, Long?) -> Unit = { m, a -> mode = m; account = a }
     val instruments by vm.instruments.collectAsState()
     val custom by vm.paymentModes.collectAsState()
     var adding by remember { mutableStateOf(false) }
@@ -104,34 +108,34 @@ fun PaidWithSheet(vm: KharchaViewModel, mode: String, account: Long?, onPick: (S
         app.expenseslog.ui.canvas.CanvasSized { app.expenseslog.ui.l2.L2SheetHead("Paid with", null, onClose) }
         VGap(8.dp)
         Column(Modifier.verticalScroll(rememberScrollState()).weight(1f, fill = false)) {
-            PickRow(PaymentModes.CASH, "Cash", "Last used for spends you add", mode == PaymentModes.CASH) { onPick(PaymentModes.CASH, null) }
+            PickRow(PaymentModes.CASH, "Cash", "Last used for spends you add", mode == PaymentModes.CASH) { pick(PaymentModes.CASH, null) }
             val banks = accountsFor(PaymentModes.BANK, instruments)
             val cards = accountsFor(PaymentModes.CARD, instruments)
             val wallets = accountsFor(PaymentModes.WALLET, instruments)
             if (banks.isNotEmpty()) {
                 GroupTitle("UPI apps")
-                banks.forEach { i -> PickRow(PaymentModes.UPI, "UPI · " + vm.accountLabel(i), null, mode == PaymentModes.UPI && account == i.id) { onPick(PaymentModes.UPI, i.id) } }
+                banks.forEach { i -> PickRow(PaymentModes.UPI, "UPI · " + vm.accountLabel(i), null, mode == PaymentModes.UPI && account == i.id) { pick(PaymentModes.UPI, i.id) } }
             }
             if (cards.isNotEmpty()) {
                 GroupTitle("Cards and accounts")
                 cards.forEach { i ->
                     PickRow(PaymentModes.CARD, vm.accountLabel(i), if (i.type == "CREDIT_CARD") "Credit card" else "Debit card",
-                        mode == PaymentModes.CARD && account == i.id) { onPick(PaymentModes.CARD, i.id) }
+                        mode == PaymentModes.CARD && account == i.id) { pick(PaymentModes.CARD, i.id) }
                 }
             }
             GroupTitle("Bank and wallets")
-            banks.forEach { i -> PickRow(PaymentModes.BANK, "Bank transfer · " + vm.accountLabel(i), null, mode == PaymentModes.BANK && account == i.id) { onPick(PaymentModes.BANK, i.id) } }
-            if (banks.isEmpty()) PickRow(PaymentModes.BANK, "Bank transfer", null, mode == PaymentModes.BANK && account == null) { onPick(PaymentModes.BANK, null) }
-            wallets.forEach { i -> PickRow(PaymentModes.WALLET, vm.accountLabel(i), "Wallet", mode == PaymentModes.WALLET && account == i.id) { onPick(PaymentModes.WALLET, i.id) } }
-            if (wallets.isEmpty()) PickRow(PaymentModes.WALLET, "Wallet", null, mode == PaymentModes.WALLET && account == null) { onPick(PaymentModes.WALLET, null) }
+            banks.forEach { i -> PickRow(PaymentModes.BANK, "Bank transfer · " + vm.accountLabel(i), null, mode == PaymentModes.BANK && account == i.id) { pick(PaymentModes.BANK, i.id) } }
+            if (banks.isEmpty()) PickRow(PaymentModes.BANK, "Bank transfer", null, mode == PaymentModes.BANK && account == null) { pick(PaymentModes.BANK, null) }
+            wallets.forEach { i -> PickRow(PaymentModes.WALLET, vm.accountLabel(i), "Wallet", mode == PaymentModes.WALLET && account == i.id) { pick(PaymentModes.WALLET, i.id) } }
+            if (wallets.isEmpty()) PickRow(PaymentModes.WALLET, "Wallet", null, mode == PaymentModes.WALLET && account == null) { pick(PaymentModes.WALLET, null) }
             if (banks.isEmpty()) {
-                PickRow(PaymentModes.UPI, "UPI", null, mode == PaymentModes.UPI && account == null) { onPick(PaymentModes.UPI, null) }
+                PickRow(PaymentModes.UPI, "UPI", null, mode == PaymentModes.UPI && account == null) { pick(PaymentModes.UPI, null) }
             }
-            if (cards.isEmpty()) PickRow(PaymentModes.CARD, "Card", null, mode == PaymentModes.CARD && account == null) { onPick(PaymentModes.CARD, null) }
+            if (cards.isEmpty()) PickRow(PaymentModes.CARD, "Card", null, mode == PaymentModes.CARD && account == null) { pick(PaymentModes.CARD, null) }
             val own = custom.filter { !it.hidden }
             if (own.isNotEmpty()) {
                 GroupTitle("Your own")
-                own.forEach { m -> PickRow(m.key, m.name, null, mode == m.key) { onPick(m.key, null) } }
+                own.forEach { m -> PickRow(m.key, m.name, null, mode == m.key) { pick(m.key, null) } }
             }
             VGap(8.dp)
             Row(
@@ -145,6 +149,8 @@ fun PaidWithSheet(vm: KharchaViewModel, mode: String, account: Long?, onPick: (S
                 Text("Add a mode or account", style = KType.rowMedium, color = K.ink)
             }
         }
+        VGap(12.dp)
+        app.expenseslog.ui.canvas.CanvasSized { app.expenseslog.ui.l2.L2Button("Done") { onPick(mode, account) } }
     }
     if (adding) AddModeOrAccountSheet(vm, onClose = { adding = false })
 }
@@ -270,13 +276,8 @@ private fun Seg(text: String, on: Boolean, onClick: () -> Unit) =
         modifier = Modifier.clip(KShape.pill).background(if (on) K.ink else K.ground).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 9.dp))
 
 @Composable
-private fun Field(hint: String, value: String, onChange: (String) -> Unit, type: KeyboardType = KeyboardType.Text) {
-    Box(Modifier.fillMaxWidth().height(52.dp).clip(KShape.field).background(K.ground).padding(horizontal = 16.dp), contentAlignment = Alignment.CenterStart) {
-        if (value.isEmpty()) Text(hint, style = KType.body, color = K.hint)
-        BasicTextField(value, onChange, singleLine = true, textStyle = KType.body.copy(color = K.ink),
-            keyboardOptions = KeyboardOptions(keyboardType = type), modifier = Modifier.fillMaxWidth())
-    }
-}
+private fun Field(hint: String, value: String, onChange: (String) -> Unit, type: KeyboardType = KeyboardType.Text) =
+    app.expenseslog.ui.canvas.CanvasSized { app.expenseslog.ui.l2.L2Field(value, onChange, hint, keyboardType = type, modifier = Modifier.fillMaxWidth()) }
 
 /** Settings › Payment modes: modes with their accounts, tagged SMS / NAMED / YOURS. */
 @Composable
@@ -388,7 +389,7 @@ private fun AccountEditScreen(vm: KharchaViewModel, i: InstrumentEntity, onClose
                 Line("Name") { BasicTextField(name, { name = it }, singleLine = true, textStyle = androidx.compose.ui.text.TextStyle(fontFamily = app.expenseslog.ui.theme.Geist, fontSize = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight(600), color = C.ink, textAlign = androidx.compose.ui.text.style.TextAlign.End), modifier = Modifier.width(200.dp)) }
                 Line("Mode") { T(if (card) "Card" else "Bank", 15, 600) }
                 if (card) Line("Type") { Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { listOf("CREDIT_CARD" to "Credit", "DEBIT_CARD" to "Debit").forEach { (v, l) -> val on = type == v
-                    Box(Modifier.height(32.dp).clip(CircleShape).background(if (on) C.ink else C.white).then(if (on) Modifier else Modifier.border(1.dp, C.ring, CircleShape)).clickable { type = v }.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) { T(l, 13, 500, if (on) C.white else C.ink) } } } }
+                    Box(Modifier.height(32.dp).clip(CircleShape).background(if (on) C.ink else C.line2).clickable { type = v }.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) { T(l, 13, 500, if (on) C.white else C.ink) } } } }
                 Line("Bank and last 4") { T(i.bank + " ••" + i.last4, 15, 600) }
                 Line("Found", div = false) { T(first?.let { "From SMS · " + Dates.dayMonth(Dates.date(it)) } ?: "Added by you", 15, 600) }
             }

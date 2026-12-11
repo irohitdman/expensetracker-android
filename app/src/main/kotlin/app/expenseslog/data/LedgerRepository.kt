@@ -272,6 +272,15 @@ class LedgerRepository(private val db: AppDatabase) {
         siblings.forEachIndexed { pos, c -> db.categories().setPosition(c.key, pos) }
     }
 
+    /** Save a whole new order of sibling categories or subcategories at once (drag and drop, P3). */
+    suspend fun setCategoryOrder(keys: List<String>) {
+        val all = db.categories().all()
+        val first = all.firstOrNull { it.key == keys.firstOrNull() } ?: return
+        val siblings = all.filter { it.parentKey == first.parentKey && it.kind == first.kind }.sortedBy { it.position }
+        val rest = siblings.filter { it.key !in keys }.map { it.key }
+        (keys.filter { k -> siblings.any { it.key == k } } + rest).forEachIndexed { pos, k -> db.categories().setPosition(k, pos) }
+    }
+
     suspend fun createCategory(name: String, icon: String, color: Long, subcategories: List<String>): String {
         val all = db.categories().all()
         val base = DefaultCategories.slug(name).ifEmpty { "category" }

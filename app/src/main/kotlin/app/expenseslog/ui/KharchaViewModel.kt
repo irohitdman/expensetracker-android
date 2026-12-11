@@ -124,6 +124,7 @@ class KharchaViewModel(application: Application) : AndroidViewModel(application)
     fun renameCategory(key: String, name: String) = viewModelScope.launch { repo.renameCategory(key, name) }
     fun setHidden(key: String, hidden: Boolean) = viewModelScope.launch { repo.setCategoryHidden(key, hidden) }
     fun move(key: String, up: Boolean) = viewModelScope.launch { repo.moveCategory(key, up) }
+    fun reorder(keys: List<String>) = viewModelScope.launch { repo.setCategoryOrder(keys) }
     fun addSubcategory(cat: String, name: String) = viewModelScope.launch { repo.addSubcategory(cat, name) }
     fun createCategory(name: String, icon: String, color: Long, subs: List<String>) =
         viewModelScope.launch { repo.createCategory(name, icon, color, subs) }

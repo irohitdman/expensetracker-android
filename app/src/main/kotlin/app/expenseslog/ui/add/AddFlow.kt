@@ -88,6 +88,11 @@ fun AddFlow(day: LocalDate, recent: List<TransactionEntity>, vm: KharchaViewMode
     val I = app.expenseslog.ui.l2.L2I
     val shown = amount.let { a -> Money.group(a.substringBefore('.').toLongOrNull() ?: 0) + if (a.contains('.')) "." + a.substringAfter('.') else "" }
     var editTitle by remember { mutableStateOf(false) }
+    // P4: Title and Note count as typed. Save hides only while the keyboard is up, and closing the
+    // keyboard any way (Done, Back, swipe) ends the edit with the text kept.
+    val imeUp = app.expenseslog.ui.l2.imeVisible()
+    var imeSeen by remember { mutableStateOf(false) }
+    LaunchedEffect(imeUp) { if (imeUp) imeSeen = true else if (imeSeen) { imeSeen = false; editTitle = false; editNote = false } }
 
     if (step == 0) {
         // 6.1: full-screen keypad. The caret is the one orange mark (this screen comes from the orange +).
@@ -150,30 +155,25 @@ fun AddFlow(day: LocalDate, recent: List<TransactionEntity>, vm: KharchaViewMode
                     app.expenseslog.ui.l2.DatePill(dateLabel) { editDate = true }
                     if (past && !timeSet) T("Time is optional for a past day.", 13, 400, X.t2)
                 }
+                // E7 (boards PM-Add-B, PM-Add-Ready, PM-Add-Income): Title and Note are real tone fields. Typing counts
+                // straight away (P4); Paid with / Received in stays a row because it opens a picker.
+                app.expenseslog.ui.l2.ClearFocusWhenImeCloses()
                 Column {
-                    if (editTitle) {
-                        val fr = remember { androidx.compose.ui.focus.FocusRequester() }; LaunchedEffect(Unit) { fr.requestFocus() }
-                        Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            T("Title", 13, 400, X.t3)
-                            BasicTextField(title, { title = it }, Modifier.androidxFocus(fr).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.White)
-                                .border(2.dp, X.ink, RoundedCornerShape(16.dp)).padding(horizontal = 14.dp, vertical = 14.dp), singleLine = true,
-                                textStyle = TextStyle(fontFamily = Geist, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = X.ink),
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { editTitle = false }))
-                        }
-                    } else app.expenseslog.ui.l2.FieldRow(I.titleT, "Title", title.ifBlank { null }, "Add a title (optional)", top = false,
-                        extra = if (title.isBlank() && suggestions.isNotEmpty()) ({
+                    app.expenseslog.ui.l2.L2Field(title, { title = it }, if (income) "Where did it come from? (optional)" else "What was it for? (optional)",
+                        fieldLabel = "Title", label = "Title", modifier = Modifier.padding(top = 4.dp, bottom = 14.dp),
+                        below = if (title.isBlank() && suggestions.isNotEmpty()) ({
                             @OptIn(ExperimentalLayoutApi::class)
-                            FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FlowRow(Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 suggestions.forEach { sg -> Box(Modifier.height(32.dp).clip(CircleShape).background(X.grey).clickable { title = sg }.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) { T(sg, 13, 500, X.ink, maxLines = 1) } }
                             }
-                        }) else null) { editTitle = true }
+                        }) else null)
                     app.expenseslog.ui.l2.FieldRow(app.expenseslog.ui.kit.modeIconVector(PaymentModes.byKey(mode).icon), if (income) "Received in" else "Paid with",
                         if (income && !received && lastMode == null) null else paidName, "Pick an account", sub = if (income && !received && lastMode == null) null else "Last used") { sheet = "mode" }
-                    if (editNote) { Box(Modifier.fillMaxWidth().height(1.dp).background(X.line)); NoteEditor(note, { note = it }) { editNote = false } }
-                    else app.expenseslog.ui.l2.FieldRow(I.note, "Note", note.ifBlank { null }, "Add a note") { editNote = true }
+                    app.expenseslog.ui.l2.L2Field(note, { note = it }, "Add a note", fieldLabel = "Note", label = "Note", singleLine = false, minLines = 2, minHeight = 84,
+                        imeAction = androidx.compose.ui.text.input.ImeAction.Default, modifier = Modifier.padding(top = 4.dp))
                 }
             }
-            if (!editNote && !editTitle) Box(Modifier.align(Alignment.BottomCenter)) {
+            if (!imeUp) Box(Modifier.align(Alignment.BottomCenter)) {
                 app.expenseslog.ui.l2.TxFooter(if (ok) null else if (income) (if (sub == null) "Pick a type to save." else "Pick where it came in to save.") else "Pick a category to save.", null, "Save", ok) {
                     vm.addManualTitled(paise, income, if (income) (cat ?: "income") else cat!!, sub, title.trim().ifEmpty { null }, note.trim(), at, mode, account); onClose()
                 }

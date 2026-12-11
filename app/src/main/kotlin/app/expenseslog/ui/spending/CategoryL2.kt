@@ -1,5 +1,6 @@
 package app.expenseslog.ui.spending
 
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -98,8 +99,10 @@ fun CategoryDayScreen(key: String, a: LocalDate, b: LocalDate, txns: List<Transa
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 T("Where it went", 17, 600, L2.ink)
                 val shade = listOf(0f, .45f, .65f, .82f)
+                val ramp = app.expenseslog.data.CategoryColors.segShades(Catalog.color(key))
+                fun segColor(i: Int): Color = ramp?.let { r -> if (i < r.size) Color(r[i]) else lerp(Color(r.last()), Color.White, .25f * (i - r.size + 1)) } ?: lerp(color, Color.White, shade[minOf(i, 3)] + .04f * maxOf(0, i - 3))
                 Row(Modifier.fillMaxWidth().height(12.dp).semantics { contentDescription = "$name by subcategory" }, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                    subs.forEachIndexed { i, (_, l) -> Box(Modifier.weight(l.sumOf { it.amountPaise }.toFloat().coerceAtLeast(1f)).fillMaxHeight().clip(CircleShape).background(lerp(color, Color.White, shade[minOf(i, 3)] + .04f * maxOf(0, i - 3)))) }
+                    subs.forEachIndexed { i, (_, l) -> Box(Modifier.weight(l.sumOf { it.amountPaise }.toFloat().coerceAtLeast(1f)).fillMaxHeight().clip(CircleShape).background(segColor(i))) }
                 }
                 var open by rememberSaveable { mutableStateOf<String?>(null) }
                 Column(Modifier.padding(top = 4.dp)) {
@@ -107,14 +110,21 @@ fun CategoryDayScreen(key: String, a: LocalDate, b: LocalDate, txns: List<Transa
                         if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(L2.line))
                         val v = l.sumOf { it.amountPaise }; val isOpen = open == (s ?: "")
                         Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).clickable { open = if (isOpen) null else (s ?: "") }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Box(Modifier.size(12.dp).clip(RoundedCornerShape(4.dp)).background(lerp(color, Color.White, shade[minOf(i, 3)])))
+                            Box(Modifier.size(12.dp).clip(RoundedCornerShape(4.dp)).background(segColor(i)))
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 T(Catalog.subName(s) ?: "Other", 16, 600, L2.ink, maxLines = 1)
                                 T("${pct(v, total)} of $name, ${l.size} " + if (l.size == 1) "spend" else "spends", 13, 400, L2.t2)
                             }
-                            T(Money.whole(v), 16, 600, L2.ink, num = true); Chev(down = !isOpen)
+                            // A2: the chevron turns 180° as the row opens.
+                            val turn by androidx.compose.animation.core.animateFloatAsState(if (isOpen) 180f else 0f, androidx.compose.animation.core.tween(250), label = "chev")
+                            T(Money.whole(v), 16, 600, L2.ink, num = true); Box(Modifier.graphicsLayer { rotationZ = turn }) { Chev(down = true) }
                         }
-                        if (isOpen) Column(Modifier.padding(start = 24.dp, bottom = 14.dp).offset(y = (-4).dp)) {
+                        // A2: height animates 250 ms ease-out, one open at a time; shop bars grow from the left.
+                        androidx.compose.animation.AnimatedVisibility(isOpen, enter = androidx.compose.animation.expandVertically(androidx.compose.animation.core.tween(250, easing = androidx.compose.animation.core.LinearOutSlowInEasing)) + androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200)),
+                            exit = androidx.compose.animation.shrinkVertically(androidx.compose.animation.core.tween(250, easing = androidx.compose.animation.core.LinearOutSlowInEasing)) + androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(150))) {
+                        val grow = remember { androidx.compose.animation.core.Animatable(0f) }
+                        LaunchedEffect(Unit) { grow.animateTo(1f, androidx.compose.animation.core.tween(500, 80, androidx.compose.animation.core.CubicBezierEasing(.16f, 1f, .3f, 1f))) }
+                        Column(Modifier.padding(start = 24.dp, bottom = 14.dp).offset(y = (-4).dp)) {
                             val shops = l.groupBy { it.counterparty ?: Ledger.title(it) }.map { (n, x) -> n to x }.sortedByDescending { (_, x) -> x.sumOf { it.amountPaise } }
                             shops.take(5).forEach { (n, x) ->
                                 val sv = x.sumOf { it.amountPaise }
@@ -127,14 +137,14 @@ fun CategoryDayScreen(key: String, a: LocalDate, b: LocalDate, txns: List<Transa
                                         T(Money.whole(sv), 15, 600, L2.ink, num = true)
                                     }
                                     Box(Modifier.fillMaxWidth().height(3.dp).clip(CircleShape).background(L2.line)) {
-                                        Box(Modifier.fillMaxWidth((sv.toFloat() / v).coerceIn(0f, 1f)).fillMaxHeight().clip(CircleShape).background(color))
+                                        Box(Modifier.fillMaxWidth((sv.toFloat() / v).coerceIn(0f, 1f)).fillMaxHeight().graphicsLayer { scaleX = grow.value; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, .5f) }.clip(CircleShape).background(color))
                                     }
                                 }
                             }
                             Row(Modifier.heightIn(min = 44.dp).clickable { spendsOf = s ?: "-" }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 T("See all ${Catalog.subName(s) ?: "Other"} spends", 14, 600, L2.ink); Chev(tint = L2.ink)
                             }
-                        }
+                        } }
                     }
                 }
                 Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(16.dp)).background(L2.iconBg).clickable { spendsOf = "" }.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -146,15 +156,11 @@ fun CategoryDayScreen(key: String, a: LocalDate, b: LocalDate, txns: List<Transa
             val sel = spendsOf!!
             val shown = if (sel.isEmpty()) all else all.filter { (it.subcategoryKey ?: "-") == sel }
             val sv = shown.sumOf { it.amountPaise }
-            PushedHeader("$name spends", if (isMonth) monthFull(m) + " " + m.year else when_, "Back to $name") { spendsOf = null }
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(32.dp)).background(tint).padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                T(if (sel.isEmpty()) "$when_" + (if (current) " so far" else "") + ", ${all.size} spends" else "${Catalog.subName(sel) ?: "Other"} in $when_, ${shown.size} " + if (shown.size == 1) "spend" else "spends", 15, 500, deep)
-                Row(verticalAlignment = Alignment.Top) { T("₹", 22, 500, L2.t4, modifier = Modifier.padding(top = 6.dp, end = 4.dp)); T(Money.group(Math.round(sv / 100.0)), 44, 600, L2.ink, ls = -0.04f, num = true, lh = 1.02f) }
-                Box(Modifier.padding(top = 6.dp).heightIn(min = 20.dp)) {
-                    if (sel.isNotEmpty()) T("${pct(sv, total)} of $name " + if (current && isMonth) "this month" else "in $when_", 14, 400, deep)
-                    else if (cmp != null) BoldLine(cmp.first, cmp.second, deep)
-                }
-            }
+            // E8: no hero card; one 13sp T3 line under the title: when · count · total (· share of the category).
+            val count = "${shown.size} " + if (shown.size == 1) "spend" else "spends"
+            val line = if (sel.isEmpty()) "$when_ · $count · ${Money.whole(sv)}"
+                else "${Catalog.subName(sel) ?: "Other"} · $count · ${Money.whole(sv)} · ${pct(sv, total)} of $name"
+            PushedHeader("$name spends", line, "Back to $name") { spendsOf = null }
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 (listOf("" to all.size) + subs.map { (s, l) -> (s ?: "-") to l.size }).forEach { (k, c) ->
                     val on = k == sel

@@ -3,6 +3,10 @@ package app.expenseslog.ui.l2
 import androidx.compose.foundation.Canvas
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.getValue
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,6 +31,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.expenseslog.ui.canvas.T
 
 /** Language 2 (L2) tokens from the Kharcha L2 canvas (generator kit.py). */
@@ -129,5 +134,58 @@ fun PulseCircle(size: Int, animate: Boolean, onClick: () -> Unit, content: @Comp
             drawCircle(L2.ink.copy(alpha = .12f * (1f - eased)), r0 + grow)
         }
         Box(Modifier.size(size.dp).clip(CircleShape).background(L2.grey).clickable(onClick = onClick), contentAlignment = Alignment.Center) { content() }
+    }
+}
+
+/** Light haptics (A8): a key tap, a tick for each step (budget dial, drag swaps), and a firmer one for a reject. */
+object Haptics {
+    fun key(v: android.view.View) { v.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP) }
+    fun tick(v: android.view.View) { v.performHapticFeedback(if (android.os.Build.VERSION.SDK_INT >= 27) android.view.HapticFeedbackConstants.TEXT_HANDLE_MOVE else android.view.HapticFeedbackConstants.CLOCK_TICK) }
+    fun lift(v: android.view.View) { v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS) }
+    fun reject(v: android.view.View) { v.performHapticFeedback(if (android.os.Build.VERSION.SDK_INT >= 30) android.view.HapticFeedbackConstants.REJECT else android.view.HapticFeedbackConstants.LONG_PRESS) }
+}
+
+/**
+ * E1 radio mark (back to 0.10.0): a 22 dp ring. Picked is a 7 dp ink ring around a white centre; unpicked a
+ * 2 dp #C5CAD3 ring. A9: the centre fills over 120 ms.
+ */
+@Composable
+fun RadioMark(on: Boolean, modifier: Modifier = Modifier) {
+    val p by androidx.compose.animation.core.animateFloatAsState(if (on) 1f else 0f, androidx.compose.animation.core.tween(120), label = "radio")
+    val w = 2f + 5f * p
+    Box(modifier.size(22.dp).clip(CircleShape).background(Color.White)
+        .border(w.dp, androidx.compose.ui.graphics.lerp(Color(0xFFC5CAD3), L2.ink, p), CircleShape))
+}
+
+/**
+ * E1 option card (back to the outlined style of 0.10.0, board MM-ToManual). Picked: grey #F1F2F4 with a 2 dp
+ * ink border; unpicked: white with a 1 dp #E1E4E9 border. The ring radio sits on the LEFT. Radius 24,
+ * padding 18, gap 14; title 16/600, description 13.5/400 at 1.45; chips follow the surface (white on grey,
+ * grey on white). [tag] sits above the title ("Now", "Recommended"). A9: the border turns ink at once.
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+fun OptionCard(title: String, desc: String?, on: Boolean, modifier: Modifier = Modifier, chips: List<String> = emptyList(), tag: String? = null,
+               leading: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp)
+    androidx.compose.foundation.layout.Row(
+        modifier.fillMaxWidth().clip(shape).background(if (on) L2.grey else Color.White)
+            .border(if (on) 2.dp else 1.dp, if (on) L2.ink else Color(0xFFE1E4E9), shape)
+            .clickable(onClick = onClick).padding(18.dp),
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.Top,
+    ) {
+        Box(Modifier.padding(top = 1.dp)) { RadioMark(on) }
+        leading?.invoke()
+        androidx.compose.foundation.layout.Column(Modifier.weight(1f), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp)) {
+            if (tag != null) Box(Modifier.padding(bottom = 4.dp).height(26.dp).clip(CircleShape)
+                .background(if (on) Color.White else if (tag == "Recommended") Color(0xFFE7F4EC) else L2.grey).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                T(tag, 13, 600, if (!on && tag == "Recommended") Color(0xFF0E6A33) else L2.ink)
+            }
+            T(title, 16, 600, L2.ink, lh = 1.3f)
+            if (desc != null) androidx.compose.material3.Text(desc, color = L2.t2, style = androidx.compose.ui.text.TextStyle(fontFamily = app.expenseslog.ui.theme.Geist, fontSize = 13.5.sp, lineHeight = (13.5f * 1.45f).sp))
+            if (chips.isNotEmpty()) androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
+                chips.forEach { c -> Box(Modifier.height(26.dp).clip(CircleShape).background(if (on) Color.White else L2.grey).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) { T(c, 13, 500, L2.t2) } }
+            }
+        }
     }
 }

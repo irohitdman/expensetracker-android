@@ -63,13 +63,30 @@ fun CanvasSized(content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalDensity provides Density(d.density, d.fontScale / TEXT_SCALE), content = content)
 }
 
+/**
+ * Canvas text. Numbers ([num]) follow the app-wide amount rule (P5): one line, never wrapped or split,
+ * full Indian grouping and tabular digits; when the amount doesn't fit it shrinks step by step down to
+ * [minSize] (by default a little over half the size), with no short forms like ₹1.18L.
+ */
 @Composable
 fun T(text: String, size: Int, weight: Int = 400, color: Color = C.ink, ls: Float = 0f, num: Boolean = false, maxLines: Int = Int.MAX_VALUE,
-      align: TextAlign? = null, lh: Float? = null, modifier: Modifier = Modifier) = Text(
-    text, modifier, color = color, maxLines = maxLines, overflow = TextOverflow.Ellipsis, textAlign = align,
-    style = TextStyle(fontFamily = Geist, fontSize = size.sp, fontWeight = FontWeight(weight), letterSpacing = ls.em,
-        lineHeight = if (lh != null) (size * lh).sp else TextStyle.Default.lineHeight, fontFeatureSettings = if (num) TNUM else null),
-)
+      align: TextAlign? = null, lh: Float? = null, modifier: Modifier = Modifier, minSize: Int? = null) {
+    if (num) {
+        val min = (minSize ?: maxOf(11, (size * .5f).toInt())).coerceAtMost(size)
+        androidx.compose.foundation.text.BasicText(
+            text, modifier, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip,
+            style = TextStyle(fontFamily = Geist, fontSize = size.sp, fontWeight = FontWeight(weight), letterSpacing = ls.em, color = color, textAlign = align ?: TextAlign.Unspecified,
+                lineHeight = if (lh != null) lh.em else TextStyle.Default.lineHeight, fontFeatureSettings = TNUM),
+            autoSize = if (min < size) androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = min.sp, maxFontSize = size.sp, stepSize = (if (size >= 40) 4 else 1).sp) else null,
+        )
+        return
+    }
+    Text(
+        text, modifier, color = color, maxLines = maxLines, overflow = TextOverflow.Ellipsis, textAlign = align,
+        style = TextStyle(fontFamily = Geist, fontSize = size.sp, fontWeight = FontWeight(weight), letterSpacing = ls.em,
+            lineHeight = if (lh != null) (size * lh).sp else TextStyle.Default.lineHeight, fontFeatureSettings = null),
+    )
+}
 
 /** White card: hairline plus (for the big cards) the soft drop shadow. */
 fun Modifier.ccard(radius: Int, lifted: Boolean = false, edge: Color = Color(0x0D161412), edgeW: Dp = 1.dp): Modifier {
@@ -198,9 +215,7 @@ fun CSheetHead(title: String, sub: String?, onClose: () -> Unit) {
 fun CRadio(title: String, sub: String?, on: Boolean, onClick: () -> Unit, divider: Boolean = true) {
     Column(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
         Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Box(Modifier.size(22.dp).clip(CircleShape).background(if (on) C.ink else C.white).then(if (on) Modifier else Modifier.border(2.dp, Color(0xFFC5CAD3), CircleShape)), contentAlignment = Alignment.Center) {
-                if (on) Box(Modifier.size(8.dp).clip(CircleShape).background(C.white))
-            }
+            app.expenseslog.ui.l2.RadioMark(on) // E1: the ring sits on the left again
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 T(title, 16, 500)
                 if (sub != null) T(sub, 13, 400, C.t3)

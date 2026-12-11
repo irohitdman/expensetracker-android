@@ -1,5 +1,6 @@
 package app.expenseslog.notify
 
+import kotlinx.coroutines.flow.first
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -141,12 +142,13 @@ object Notifications {
     }
 
     /** "Saved ₹250 at Zomato · Undo", quiet, gone after about 5 seconds. */
-    fun showDone(context: Context, txn: TransactionEntity, headline: String) {
+    fun showDone(context: Context, txn: TransactionEntity, headline: String, todayPaise: Long? = null) {
         if (!allowed(context)) return
         val id = nid(txn.id)
         val n = base(context, CH_SAVED)
             .setContentTitle(headline + " " + Money.format(txn.amountPaise) + (txn.counterparty?.let { " at $it" } ?: ""))
-            .setContentText(Catalog.label(txn.categoryKey, txn.subcategoryKey))
+            // As on the board: the running total for today, not the category (0.10.1).
+            .setContentText(todayPaise?.let { "Today so far: " + Money.whole(it) } ?: Catalog.label(txn.categoryKey, txn.subcategoryKey))
             .setTimeoutAfter(5_000)
             .setOnlyAlertOnce(true)
             .setAutoCancel(true)
@@ -223,6 +225,11 @@ object Notifications {
     fun cancel(context: Context, txnId: Long) = NotificationManagerCompat.from(context).cancel(nid(txnId))
 }
 
+private suspend fun todaySoFar(dao: app.expenseslog.data.TransactionDao): Long {
+    val today = java.time.LocalDate.now()
+    return dao.observeSince(app.expenseslog.ui.Dates.millis(today)).first().filter { app.expenseslog.ui.Ledger.isSpend(it) && app.expenseslog.ui.Ledger.day(it) == today }.sumOf { it.amountPaise }
+}
+
 /** Approve, Not a spend, a guessed category, and Undo, handled without opening the app. */
 class NotificationActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -238,12 +245,12 @@ class NotificationActionReceiver : BroadcastReceiver() {
                 when (intent.action) {
                     Notifications.ACTION_APPROVE -> {
                         repo.approve(id, t.categoryKey, t.subcategoryKey, remember = false)
-                        dao.get(id)?.let { Notifications.showDone(context, it, "Saved") }
+                        dao.get(id)?.let { Notifications.showDone(context, it, "Saved", todaySoFar(dao)) }
                     }
                     Notifications.ACTION_GUESS -> {
                         val cat = intent.getStringExtra(Notifications.EXTRA_CAT) ?: return@launch
                         repo.approve(id, cat, intent.getStringExtra(Notifications.EXTRA_SUB), remember = true)
-                        dao.get(id)?.let { Notifications.showDone(context, it, "Saved") }
+                        dao.get(id)?.let { Notifications.showDone(context, it, "Saved", todaySoFar(dao)) }
                     }
                     Notifications.ACTION_NOT_SPEND -> {
                         repo.markNotSpending(id, LedgerRepository.NotSpending.NOT_EXPENSE, remember = false)

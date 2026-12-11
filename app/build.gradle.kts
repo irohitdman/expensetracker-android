@@ -23,8 +23,8 @@ android {
         applicationId = "com.monkeylabs.expensetracker"
         minSdk = 26
         targetSdk = 36
-        versionCode = 28
-        versionName = "0.10.0"
+        versionCode = 31
+        versionName = "0.10.3"
     }
 
     signingConfigs {
@@ -96,3 +96,35 @@ dependencies {
 
     testImplementation(libs.junit)
 }
+
+// E0 standing rule: the back gesture never scales or zooms. This check runs before every build and fails it if
+// (1) any screen or sheet transition uses scaleIn/scaleOut, (2) a NavHost leaves out the predictive pop
+// transitions (the library's default predictive pop scales the page down), or (3) a Material bottom sheet keeps
+// its own back handling (it shrinks the sheet while swiping), or (4) a predictive back handler sets a scale.
+val checkBackNoScale by tasks.registering {
+    val src = fileTree("src/main/kotlin") { include("**/*.kt") }
+    inputs.files(src)
+    doLast {
+        val problems = mutableListOf<String>()
+        src.files.sortedBy { it.path }.forEach { f ->
+            val text = f.readText()
+            val name = f.name
+            Regex("""\bscale(In|Out)\s*\(""").findAll(text).forEach { problems += "$name: ${it.value} (no scaling transitions)" }
+            Regex("""\bNavHost\s*\(""").findAll(text).forEach { m ->
+                val call = text.substring(m.range.first, minOf(text.length, m.range.first + 3000))
+                if (!call.contains("predictivePopEnterTransition") || !call.contains("predictivePopExitTransition"))
+                    problems += "$name: NavHost without predictivePopEnterTransition/predictivePopExitTransition (the default scales)"
+            }
+            Regex("""\bModalBottomSheet\s*\(""").findAll(text).forEach { m ->
+                val call = text.substring(m.range.first, minOf(text.length, m.range.first + 1500))
+                if (!call.contains("shouldDismissOnBackPress = false")) problems += "$name: ModalBottomSheet must set shouldDismissOnBackPress = false (its predictive back scales)"
+            }
+            Regex("""PredictiveBackHandler""").findAll(text).forEach { m ->
+                val near = text.substring(m.range.first, minOf(text.length, m.range.first + 1500))
+                if (Regex("""scale[XY]\s*=""").containsMatchIn(near)) problems += "$name: PredictiveBackHandler sets a scale"
+            }
+        }
+        if (problems.isNotEmpty()) throw GradleException("Back gesture must not scale (E0):\n  " + problems.joinToString("\n  "))
+    }
+}
+tasks.named("preBuild") { dependsOn(checkBackNoScale) }

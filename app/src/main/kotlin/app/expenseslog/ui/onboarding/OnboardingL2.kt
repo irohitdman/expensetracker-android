@@ -19,6 +19,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
@@ -62,9 +63,17 @@ fun OnbStep(
 ) {
     val progress = LocalOnbProgress.current
     val back = LocalOnbBack.current
-    CanvasSized { Column(Modifier.fillMaxSize().background(Color.White).statusBarsPadding().navigationBarsPadding()) {
+    // B5: the header, step bar and buttons stay still between steps (a quick 150 ms cross-fade where their
+    // text changes); only the middle content slides.
+    val anim = LocalOnbAnim.current
+    val still: Modifier = anim?.let { a -> with(a.scope) { Modifier.animateEnterExit(enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(150)), exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(150))) } } ?: Modifier
+    val spec = androidx.compose.animation.core.tween<androidx.compose.ui.unit.IntOffset>(400, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+    val slide: Modifier = anim?.let { a -> with(a.scope) { Modifier.animateEnterExit(
+        enter = androidx.compose.animation.slideInHorizontally(spec) { if (a.forward) it else -it * 3 / 10 },
+        exit = androidx.compose.animation.slideOutHorizontally(spec) { if (a.forward) -it * 3 / 10 else it }) } } ?: Modifier
+    CanvasSized { Column(Modifier.fillMaxSize().then(if (anim == null) Modifier.background(Color.White) else Modifier).statusBarsPadding().navigationBarsPadding()) {
         if (progress != null || back != null) {
-            Row(Modifier.fillMaxWidth().padding(start = 22.dp, end = 22.dp, top = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(still.fillMaxWidth().background(Color.White).padding(start = 22.dp, end = 22.dp, top = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 if (back != null) app.expenseslog.ui.l2.L2RoundButton(L2I.back, "Back", L2.grey, onClick = back) else Spacer(Modifier.width(44.dp))
                 if (progress != null) {
                     Row(Modifier.weight(1f).semantics { contentDescription = "Step ${progress.first} of ${progress.second}" }, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -74,9 +83,9 @@ fun OnbStep(
                 } else Spacer(Modifier.weight(1f))
             }
         }
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
             val minH = maxHeight
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = minH)
+            Column(slide.fillMaxWidth().background(Color.White).verticalScroll(rememberScrollState()).heightIn(min = minH)
                 .padding(start = 22.dp, end = 22.dp, top = if (progress != null || back != null) 26.dp else 58.dp, bottom = 8.dp)) {
                 Box(Modifier.size(56.dp).clip(RoundedCornerShape(18.dp)).background(L2.grey), contentAlignment = Alignment.Center) {
                     if (tile != null) tile() else if (icon != null) Icon(icon, null, tint = L2.ink, modifier = Modifier.size(26.dp))
@@ -93,7 +102,7 @@ fun OnbStep(
                 }
             }
         }
-        Column(Modifier.fillMaxWidth().padding(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 30.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(still.fillMaxWidth().background(Color.White).padding(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 30.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             L2Button(primary.first, enabled = primaryEnabled, onClick = primary.second)
             if (secondary != null) L2Button(secondary.first, L2Btn.TEXT, 48, onClick = secondary.second)
         }
@@ -132,9 +141,10 @@ private fun WhiteSquare(icon: ImageVector) = Box(Modifier.size(40.dp).clip(Round
 /** A choice as a radio row; tapping anywhere on the row picks it. */
 @Composable
 fun ChoiceRow(title: String, sub: String, on: Boolean, top: Boolean, tag: (@Composable () -> Unit)? = null, extra: (@Composable () -> Unit)? = null, onClick: () -> Unit) = Divided(top) {
+    // E1: the ring sits on the left again.
     Row(Modifier.fillMaxWidth().clickable(role = Role.RadioButton, onClick = onClick).padding(vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         Box(Modifier.padding(top = if (tag != null) 34.dp else 1.dp)) { RadioDot(on) }
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             if (tag != null) { tag(); Spacer(Modifier.height(4.dp)) }
             T(title, 16, 600, L2.ink); T(sub, 13, 400, L2.t2, lh = 1.45f)
             if (extra != null) extra()

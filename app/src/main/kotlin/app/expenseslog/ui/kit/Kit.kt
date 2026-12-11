@@ -3,6 +3,7 @@ package app.expenseslog.ui.kit
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -256,22 +257,11 @@ fun TxnRow(
 }
 
 @Composable
-fun KSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
-    Switch(
-        checked = checked, onCheckedChange = onChange,
-        colors = SwitchDefaults.colors(
-            checkedThumbColor = Color.White, checkedTrackColor = Color(0xFF14171C), checkedBorderColor = Color(0xFF14171C),
-            uncheckedThumbColor = Color.White, uncheckedTrackColor = Color(0xFFD5D9DF), uncheckedBorderColor = Color(0xFFD5D9DF),
-        ),
-    )
-}
+fun KSwitch(checked: Boolean, onChange: (Boolean) -> Unit) = app.expenseslog.ui.l2.L2Switch(checked, onChange)
 
-/** L2 radio: white with a 7px ink ring when picked, a 2px grey ring when not. */
+/** E1: the radio everywhere is the 0.10.0 ring (7 dp ink ring when picked, 2 dp grey ring when not). */
 @Composable
-fun RadioDot(selected: Boolean) {
-    Box(Modifier.size(22.dp).clip(CircleShape).background(Color.White)
-        .border(if (selected) 7.dp else 2.dp, if (selected) Color(0xFF14171C) else Color(0xFFC5CAD3), CircleShape))
-}
+fun RadioDot(selected: Boolean) = app.expenseslog.ui.l2.RadioMark(selected)
 
 @Composable
 fun RadioRow(title: String, subtitle: String?, selected: Boolean, onClick: () -> Unit, divider: Boolean = true) {
@@ -279,7 +269,7 @@ fun RadioRow(title: String, subtitle: String?, selected: Boolean, onClick: () ->
         Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             RadioDot(selected)
             Spacer(Modifier.width(14.dp))
-            Column {
+            Column(Modifier.weight(1f)) {
                 Text(title, style = KType.rowMedium, color = K.ink)
                 if (subtitle != null) Text(subtitle, style = KType.meta, color = K.text3)
             }
@@ -302,18 +292,20 @@ fun CheckBox(checked: Boolean) {
 fun <S> androidx.compose.animation.AnimatedContentTransitionScope<S>.pushPop(forward: Boolean): androidx.compose.animation.ContentTransform {
     val spec = androidx.compose.animation.core.tween<androidx.compose.ui.unit.IntOffset>(ScreenSlideMs, easing = androidx.compose.animation.core.FastOutSlowInEasing)
     val dir = if (forward) 1 else -1
-    return androidx.compose.animation.slideInHorizontally(spec) { dir * it } togetherWith androidx.compose.animation.slideOutHorizontally(spec) { -dir * it }
+    // A4: the new screen comes in full width; the one underneath moves only 30%.
+    return if (forward) androidx.compose.animation.slideInHorizontally(spec) { it } togetherWith androidx.compose.animation.slideOutHorizontally(spec) { -it * 3 / 10 }
+    else (androidx.compose.animation.slideInHorizontally(spec) { -it * 3 / 10 } togetherWith androidx.compose.animation.slideOutHorizontally(spec) { it }).apply { targetContentZIndex = -1f }
 }
 
-const val ScreenSlideMs = 280
+const val ScreenSlideMs = 400
 
 /** Short messages shown by [ToastHost]: they slide up from the bottom and back down. */
 object AppToast {
-    class Item(val text: String, val long: Boolean, val onUndo: (() -> Unit)? = null, val millis: Long = if (long) 3500 else 2000)
+    class Item(val text: String, val long: Boolean, val onUndo: (() -> Unit)? = null, val millis: Long = 4000)
     val current = kotlinx.coroutines.flow.MutableStateFlow<Item?>(null)
     fun show(text: String, long: Boolean = false) { current.value = Item(text, long) }
-    /** A toast with Undo, for 10 seconds unless told otherwise. */
-    fun showUndo(text: String, millis: Long = 10_000, onUndo: () -> Unit) { current.value = Item(text, true, onUndo, millis) }
+    /** A7: every toast stays 4 s; Undo is there for as long as the toast is. */
+    fun showUndo(text: String, millis: Long = 4000, onUndo: () -> Unit) { current.value = Item(text, true, onUndo, millis) }
     fun dismiss() { current.value = null }
 }
 
@@ -330,23 +322,25 @@ fun ToastHost(modifier: Modifier = Modifier) {
         AppToast.current.compareAndSet(shown, null)
     }
     // The extra distance takes the toast fully past the screen edge, clear of its bottom margin.
-    val travel = with(androidx.compose.ui.platform.LocalDensity.current) { 160.dp.roundToPx() }
-    val spec = androidx.compose.animation.core.tween<androidx.compose.ui.unit.IntOffset>(240, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+    // A7: rises 200 ms from just above the nav, fading in; leaves the same way.
+    val travel = with(androidx.compose.ui.platform.LocalDensity.current) { 24.dp.roundToPx() }
+    val spec = androidx.compose.animation.core.tween<androidx.compose.ui.unit.IntOffset>(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)
     androidx.compose.animation.AnimatedVisibility(
-        item != null, modifier.navigationBarsPadding().imePadding().padding(start = 24.dp, end = 24.dp, bottom = 96.dp),
-        enter = androidx.compose.animation.slideInVertically(spec) { it + travel },
-        exit = androidx.compose.animation.slideOutVertically(spec) { it + travel },
+        item != null, modifier.navigationBarsPadding().imePadding().padding(start = 24.dp, end = 24.dp, bottom = 14.dp + 68.dp + 12.dp),
+        enter = androidx.compose.animation.slideInVertically(spec) { travel } + androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200)),
+        exit = androidx.compose.animation.slideOutVertically(spec) { travel } + androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(200)),
     ) {
+        // B14: one compact pill for every toast, sized to its content and centred, 12 dp above the nav.
         val u = undo
-        if (u == null) Text(text, style = KType.body, color = androidx.compose.ui.graphics.Color.White,
-            modifier = Modifier.clip(KShape.pill).background(Color(0xFF14171C)).padding(horizontal = 18.dp, vertical = 12.dp)
-                .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite })
-        else Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = 56.dp).shadow(16.dp, androidx.compose.foundation.shape.RoundedCornerShape(20.dp), ambientColor = Color(0x4D14171C), spotColor = Color(0x4D14171C))
-                .clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp)).background(Color(0xFF14171C)).padding(start = 18.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)
+        val shape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp)
+        Row(Modifier.widthIn(max = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp - 48.dp).height(44.dp)
+                .shadow(8.dp, shape, ambientColor = Color(0x2614171C), spotColor = Color(0x2614171C))
+                .clip(shape).background(Color(0xEB14171C)).padding(start = 18.dp, end = if (u != null) 4.dp else 18.dp)
                 .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically) {
-            Text(text, style = KType.body.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = androidx.compose.ui.graphics.Color.White, modifier = Modifier.weight(1f))
-            Box(Modifier.height(36.dp).clip(KShape.pill).background(Color(0x24FFFFFF)).clickable { AppToast.dismiss(); u() }.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
-                Text("Undo", style = KType.button.copy(fontSize = androidx.compose.ui.unit.TextUnit(14f, androidx.compose.ui.unit.TextUnitType.Sp)), color = Color.White)
+            Text(text, style = androidx.compose.ui.text.TextStyle(fontFamily = app.expenseslog.ui.theme.Geist, fontSize = androidx.compose.ui.unit.TextUnit(14f, androidx.compose.ui.unit.TextUnitType.Sp), fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),
+                color = Color.White, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            if (u != null) Box(Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).clip(KShape.pill).clickable { AppToast.dismiss(); u() }.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                Text("Undo", style = androidx.compose.ui.text.TextStyle(fontFamily = app.expenseslog.ui.theme.Geist, fontSize = androidx.compose.ui.unit.TextUnit(14f, androidx.compose.ui.unit.TextUnitType.Sp), fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = Color.White.copy(alpha = .8f))
             }
         }
     }
@@ -388,7 +382,11 @@ private fun HostedSheet(e: SheetEntry, onGone: () -> Unit) {
         containerColor = Color.White,
         scrimColor = Color(0x6B14171C),
         dragHandle = { Box(Modifier.padding(top = 12.dp, bottom = 4.dp).size(40.dp, 4.dp).clip(KShape.pill).background(Color(0xFFD5D9DF))) },
+        // E0: Material's own back handling shrinks the sheet as you swipe. Turn it off and close on Back
+        // ourselves, so the sheet only slides down.
+        properties = androidx.compose.material3.ModalBottomSheetProperties(shouldDismissOnBackPress = false),
     ) {
+        androidx.activity.compose.BackHandler { if (e.closing) onGone() else e.onDismiss() }
         androidx.compose.runtime.CompositionLocalProvider(e.locals) {
             Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 22.dp).padding(bottom = 16.dp), content = e.content)
         }

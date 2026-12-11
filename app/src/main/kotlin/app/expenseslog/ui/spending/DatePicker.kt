@@ -64,7 +64,7 @@ internal fun DatePickerSheet(from0: LocalDate, to0: LocalDate, today: LocalDate,
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val lm = YearMonth.from(today).minusMonths(1)
             listOf("Last 7 days" to (today.minusDays(6) to today), "Last 30 days" to (today.minusDays(29) to today), "This month" to (today.withDayOfMonth(1) to today), "Last month" to (lm.atDay(1) to lm.atEndOfMonth())).forEach { (l, r) ->
-                Box(Modifier.height(36.dp).clip(CircleShape).background(C.white).border(1.dp, C.ring, CircleShape).clickable { set(r.first, r.second) }.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) { T(l, 14, 500, maxLines = 1) }
+                Box(Modifier.height(36.dp).clip(CircleShape).background(C.line2).clickable { set(r.first, r.second) }.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) { T(l, 14, 500, maxLines = 1) }
             }
         }
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(C.line2).padding(5.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {

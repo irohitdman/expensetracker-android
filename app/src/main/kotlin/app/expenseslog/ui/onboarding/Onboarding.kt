@@ -29,6 +29,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,6 +61,9 @@ import app.expenseslog.ui.theme.KShape
 import app.expenseslog.ui.theme.KType
 
 /** Onboarding step as (step, of), drawn as the bar at the top of each set-up screen. Null on Welcome. */
+/** B5: the AnimatedContent scope and direction, so a step can slide only its middle content. */
+class OnbAnim(val scope: androidx.compose.animation.AnimatedVisibilityScope, val forward: Boolean)
+val LocalOnbAnim = androidx.compose.runtime.compositionLocalOf<OnbAnim?> { null }
 val LocalOnbProgress = androidx.compose.runtime.staticCompositionLocalOf<Pair<Int, Int>?> { null }
 /** Back from an onboarding step, when there is one. */
 val LocalOnbBack = androidx.compose.runtime.staticCompositionLocalOf<(() -> Unit)?> { null }
@@ -75,12 +80,29 @@ data class ImportState(val found: Int, val fraction: Float, val upTo: String?, v
 
 /** L2 PIN pad (1.3, 1.3c), also used to choose a PIN. Keys are the grey circles of the Home header buttons. */
 @Composable
-fun PinPad(title: String, subtitle: String, error: String?, onPin: (String) -> Unit, onFingerprint: (() -> Unit)? = null, onForgot: (() -> Unit)? = null, waitLine: String? = null, fails: Int = 0, mark: Boolean = true) {
+fun PinPad(title: String, subtitle: String, error: String?, onPin: (String) -> Unit, onFingerprint: (() -> Unit)? = null, onForgot: (() -> Unit)? = null, waitLine: String? = null, fails: Int = 0, mark: Boolean = true,
+           shake: Int = 0, leaving: Float = 0f, hold: Boolean = false) {
     var pin by remember { mutableStateOf("") }
     val waiting = waitLine != null
     val X = app.expenseslog.ui.l2.L2
+    val view = androidx.compose.ui.platform.LocalView.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val calm = app.expenseslog.ui.l2.animationsOff(androidx.compose.ui.platform.LocalContext.current)
+    // A8: a wrong PIN shakes the dots three times in 300 ms, then they clear.
+    val dx = remember { androidx.compose.animation.core.Animatable(0f) }
+    androidx.compose.runtime.LaunchedEffect(shake) {
+        if (shake > 0) {
+            app.expenseslog.ui.l2.Haptics.reject(view)
+            if (!calm) dx.animateTo(0f, androidx.compose.animation.core.keyframes { durationMillis = 300; 10f at 25; -10f at 75; 8f at 125; -8f at 175; 5f at 225; -3f at 270 })
+            pin = ""
+        }
+    }
+    var busy by remember { mutableStateOf(false) }
+    val shakeNow by androidx.compose.runtime.rememberUpdatedState(shake)
     app.expenseslog.ui.canvas.CanvasSized { Column(Modifier.fillMaxSize().background(Color.White).statusBarsPadding().navigationBarsPadding().padding(start = 30.dp, end = 30.dp, top = 30.dp, bottom = 34.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        if (mark) app.expenseslog.ui.l2.KharchaMark(48.dp)
+        // A10: on unlock the ring lifts away while the rest slides down.
+        if (mark) app.expenseslog.ui.l2.KharchaMark(48.dp, modifier = Modifier.graphicsLayer { translationY = -60.dp.toPx() * leaving; alpha = 1f - leaving })
+        Column(Modifier.weight(1f).graphicsLayer { translationY = 240.dp.toPx() * leaving * leaving; alpha = 1f - leaving }, horizontalAlignment = Alignment.CenterHorizontally) {
         VGap(18.dp)
         app.expenseslog.ui.canvas.T(title, 26, 600, X.ink, ls = -0.03f)
         VGap(12.dp)
@@ -95,14 +117,25 @@ fun PinPad(title: String, subtitle: String, error: String?, onPin: (String) -> U
             }
         } else app.expenseslog.ui.canvas.T(error ?: subtitle, 14, if (error != null) 600 else 400, if (error != null) X.over.fg else X.t2, align = androidx.compose.ui.text.style.TextAlign.Center)
         VGap(30.dp)
-        Row(Modifier.semantics { contentDescription = "${pin.length} of 4 digits entered" }, horizontalArrangement = Arrangement.spacedBy(18.dp)) { repeat(4) { i -> val on = i < pin.length && !waiting
-            Box(Modifier.size(16.dp).clip(CircleShape).background(if (on) X.ink else Color.Transparent).border(2.dp, if (on) X.ink else X.dotOff, CircleShape)) } }
+        Row(Modifier.graphicsLayer { translationX = dx.value.dp.toPx() }.semantics { contentDescription = "${pin.length} of 4 digits entered" }, horizontalArrangement = Arrangement.spacedBy(18.dp)) { repeat(4) { i -> val on = (i < pin.length || hold) && !waiting
+            val fill by androidx.compose.animation.animateColorAsState(if (on) X.ink else Color.Transparent, androidx.compose.animation.core.tween(if (calm) 0 else 90), label = "dot")
+            Box(Modifier.size(16.dp).clip(CircleShape).background(fill).border(2.dp, if (on) X.ink else X.dotOff, CircleShape)) } }
         Spacer(Modifier.weight(1f))
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
             listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf("", "0", "⌫")).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) { row.forEach { k -> Box(Modifier.weight(1f).height(66.dp).graphicsLayer { alpha = if (waiting) .38f else 1f }.clip(CircleShape)
-                    .background(if (k.isEmpty() || k == "⌫") Color.Transparent else X.grey).clickable(enabled = k.isNotEmpty() && !waiting) {
-                    when (k) { "⌫" -> pin = pin.dropLast(1); else -> if (pin.length < 4) { pin += k; if (pin.length == 4) { val p = pin; pin = ""; onPin(p) } } }
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) { row.forEach { k ->
+                    val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                    val pressed by src.collectIsPressedAsState()
+                    val keyBg by androidx.compose.animation.animateColorAsState(when { k.isEmpty() -> Color.Transparent; pressed -> if (k == "⌫") X.grey else Color(0xFFDCDFE4); k == "⌫" -> Color.Transparent; else -> X.grey },
+                        androidx.compose.animation.core.tween(80), label = "key")
+                    Box(Modifier.weight(1f).height(66.dp).graphicsLayer { alpha = if (waiting) .38f else 1f }.clip(CircleShape)
+                    .background(keyBg).clickable(interactionSource = src, indication = null, enabled = k.isNotEmpty() && !waiting && !busy && !hold) {
+                    app.expenseslog.ui.l2.Haptics.key(view)
+                    when (k) { "⌫" -> pin = pin.dropLast(1); else -> if (pin.length < 4) { pin += k; if (pin.length == 4) {
+                        // The last dot fills and is seen before the PIN is checked (A10).
+                        val p = pin; busy = true
+                        scope.launch { if (!calm) kotlinx.coroutines.delay(110); val before = shakeNow; onPin(p); kotlinx.coroutines.delay(48); if (shakeNow == before) pin = ""; busy = false }
+                    } } }
                 }, contentAlignment = Alignment.Center) {
                     if (k == "⌫") Icon(L.Backspace, "Delete", tint = X.ink, modifier = Modifier.size(24.dp)) else if (k.isNotEmpty()) app.expenseslog.ui.canvas.T(k, 26, 500, X.ink)
                 } } }
@@ -113,6 +146,7 @@ fun PinPad(title: String, subtitle: String, error: String?, onPin: (String) -> U
             if (onFingerprint != null) Row(Modifier.height(44.dp).clip(CircleShape).background(X.grey).clickable(onClick = onFingerprint).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(L.Fingerprint, null, tint = X.ink, modifier = Modifier.size(18.dp)); app.expenseslog.ui.canvas.T("Use fingerprint", 14, 600, X.ink) } else Spacer(Modifier.width(1.dp))
             if (onForgot != null) app.expenseslog.ui.canvas.T("Forgot PIN?", 14, 600, X.t2, modifier = Modifier.clip(CircleShape).clickable(onClick = onForgot).padding(horizontal = 6.dp, vertical = 12.dp))
+        }
         }
     } }
 }

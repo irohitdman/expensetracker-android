@@ -31,6 +31,8 @@ object HomeIntro {
 }
 
 private const val END = 1700f
+/** P6: blocks further down than this share the last slot: they're below the fold, so they mustn't wait. */
+private const val MaxRise = 9
 private val Rise = CubicBezierEasing(.2f, .8f, .2f, 1f)
 
 /** Times are the canvas times less 0.3 s: Android's own fingerprint prompt plays the tick and slide-away. */
@@ -42,7 +44,7 @@ class IntroClock(start: Float) {
     val bar get() = Rise.transform(((t.value - 520f) / 700f).coerceIn(0f, 1f))
     val rows get() = eased(540, 1000)
     /** Block [i] from the top rises 18 dp and fades in, 70 ms after the one above. */
-    fun rise(i: Int): Float = Rise.transform(((t.value - (260f + 70 * i)) / 460f).coerceIn(0f, 1f))
+    fun rise(i: Int): Float = if (t.value >= END) 1f else Rise.transform(((t.value - (60f + 70 * minOf(i, MaxRise))) / 460f).coerceIn(0f, 1f))
     /** Day bar [i] rises from the baseline, left to right (kh-rise: 1 s, 18 ms apart, after 150 ms). */
     fun barRise(i: Int): Float = Rise.transform(((t.value - (150f + 18 * i)) / 1000f).coerceIn(0f, 1f))
     val running get() = t.value < END
