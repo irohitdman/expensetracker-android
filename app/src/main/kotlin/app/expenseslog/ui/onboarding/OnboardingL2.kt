@@ -73,15 +73,7 @@ fun OnbStep(
         exit = androidx.compose.animation.slideOutHorizontally(spec) { if (a.forward) -it * 3 / 10 else it }) } } ?: Modifier
     CanvasSized { Column(Modifier.fillMaxSize().then(if (anim == null) Modifier.background(Color.White) else Modifier).statusBarsPadding().navigationBarsPadding()) {
         if (progress != null || back != null) {
-            Row(still.fillMaxWidth().background(Color.White).padding(start = 22.dp, end = 22.dp, top = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                if (back != null) app.expenseslog.ui.l2.L2RoundButton(L2I.back, "Back", L2.grey, onClick = back) else Spacer(Modifier.width(44.dp))
-                if (progress != null) {
-                    Row(Modifier.weight(1f).semantics { contentDescription = "Step ${progress.first} of ${progress.second}" }, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        (1..progress.second).forEach { i -> Box(Modifier.weight(1f).height(4.dp).clip(RoundedCornerShape(2.dp)).background(if (i <= progress.first) L2.ink else L2.line2)) }
-                    }
-                    T("${progress.first} of ${progress.second}", 13, 400, L2.t3, align = TextAlign.End, modifier = Modifier.width(44.dp))
-                } else Spacer(Modifier.weight(1f))
-            }
+            OnbBar(progress, back, still.fillMaxWidth().background(Color.White).padding(start = 22.dp, end = 22.dp, top = 14.dp))
         }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
             val minH = maxHeight
@@ -107,6 +99,20 @@ fun OnbStep(
             if (secondary != null) L2Button(secondary.first, L2Btn.TEXT, 48, onClick = secondary.second)
         }
     } }
+}
+
+/** Back, the step bar and "7 of 8". */
+@Composable
+fun OnbBar(progress: Pair<Int, Int>?, back: (() -> Unit)?, modifier: Modifier) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        if (back != null) app.expenseslog.ui.l2.L2RoundButton(L2I.back, "Back", L2.grey, onClick = back) else Spacer(Modifier.width(44.dp))
+        if (progress != null) {
+            Row(Modifier.weight(1f).semantics { contentDescription = "Step ${progress.first} of ${progress.second}" }, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                (1..progress.second).forEach { i -> Box(Modifier.weight(1f).height(4.dp).clip(RoundedCornerShape(2.dp)).background(if (i <= progress.first) L2.ink else L2.line2)) }
+            }
+            T("${progress.first} of ${progress.second}", 13, 400, L2.t3, align = TextAlign.End, modifier = Modifier.width(44.dp))
+        } else Spacer(Modifier.weight(1f))
+    }
 }
 
 @Composable private fun VGap18() = Spacer(Modifier.height(18.dp))
@@ -263,6 +269,7 @@ fun ExplainerL2(onAllow: () -> Unit, onMyself: () -> Unit) = OnbStep(L2I.msg, "L
         FactRow(L2I.eyeOff, "OTPs are never read or kept", "We skip them completely.")
         FactRow(L2I.phone, "Nothing leaves your phone", "Turn it off any time in Settings.")
     }
+    T("Android will ask to let Kharcha “send and view SMS messages”. That is Android’s name for SMS access. Kharcha never sends a message.", 13, 400, L2.t3, lh = 1.45f, modifier = Modifier.padding(top = 16.dp, start = 4.dp, end = 4.dp))
 }
 
 // ---------------------------------------------------------------- 2.6 Notifications
@@ -289,7 +296,7 @@ fun NotificationsL2(onAllow: () -> Unit, onNotNow: () -> Unit) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { L2Chip("Approve", L2.ink, Color.White, height = 32); L2Chip("Not a spend", L2.grey, height = 32); L2Chip("Change", L2.grey, height = 32) }
             }
             FactRow(L2I.lock, "Amounts stay hidden on your lock screen", "Unlock to see them and act.")
-            FactRow(L2I.swipe, "Swipe one away and it waits", "It shows on Home under spends to check.")
+            FactRow(L2I.swipe, "Swipe one away and it waits", "It waits for you behind the bell on Home.")
             ReminderRow(mins) { pickTime = true }
         }
     }

@@ -118,7 +118,6 @@ fun SettingsScreen(
     val reminderLabel = app.expenseslog.ui.settings.timeLabel(LocalContext.current.let { (it.applicationContext as app.expenseslog.ExpensesApp).prefs.reminderMinutes })
     // B13 (11.1c "backup first", decided 1 Dec): compact rows on the white page, no cards or dividers;
     // Your data opens with the backup card.
-    var lockSheet by remember { mutableStateOf(false) }
     val backedUp = backupLabel.startsWith("Last")
     app.expenseslog.ui.canvas.CanvasSized { LazyColumn(Modifier.fillMaxSize().background(Color.White), contentPadding = contentPadding) {
         item {
@@ -133,7 +132,7 @@ fun SettingsScreen(
                 CRow(SI.wallet, "Payment modes", paymentModesLabel.substringBefore(" modes").substringBefore(" ·"), onPaymentModes)
                 CRow(SI.wand, "Rules", "$ruleCount", onRules)
             }
-            Group("Privacy") { CRow(SI.lock, "App lock", state.lockLabel ?: "Off") { if (state.lockLabel == null) onLock(true) else lockSheet = true } }
+            Group("Privacy") { CRow(SI.lock, "App lock", state.lockLabel ?: "Off") { onLock(true) } }
             Group("Your data") {
                 Column(Modifier.padding(top = 6.dp, bottom = 6.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Color(0xFFF1F2F4)).padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -164,22 +163,19 @@ fun SettingsScreen(
             VGap(130.dp)
         }
     } }
-    if (lockSheet) app.expenseslog.ui.kit.KSheet({ lockSheet = false }) { app.expenseslog.ui.canvas.CanvasSized { Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        app.expenseslog.ui.l2.L2SheetHead("App lock is on", "Kharcha asks for your " + (state.lockLabel ?: "PIN").lowercase() + " when you open it, and after a minute away.") { lockSheet = false }
-        app.expenseslog.ui.l2.L2Button("Turn off app lock") { lockSheet = false; onLock(false) }
-        app.expenseslog.ui.l2.L2Button("Keep it on", app.expenseslog.ui.l2.L2Btn.TEXT, 48) { lockSheet = false }
-    } } }
     if (reminderSheet) ReminderTimeSheet({ reminderSheet = false }) { reminderSheet = false }
-    if (confirmDelete) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text("Delete all your data?", style = KType.cardTitle) },
-            text = { Text("Every spend, rule, budget and setting is wiped from this phone and Kharcha starts fresh. Backup files you saved elsewhere are not touched. This can’t be undone.", style = KType.body, color = K.text2) },
-            dismissButton = { PillButton("Cancel", { confirmDelete = false }, style = PillStyle.LIGHT, height = 44.dp) },
-            confirmButton = { PillButton("Delete", { confirmDelete = false; onDeleteAll() }, style = PillStyle.DANGER, height = 44.dp) },
-            containerColor = K.card,
-        )
-    }
+    // 12.12
+    if (confirmDelete) KSheet({ confirmDelete = false }) { app.expenseslog.ui.canvas.CanvasSized { Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        val X = app.expenseslog.ui.l2.L2
+        app.expenseslog.ui.canvas.T("Delete all your data?", 22, 600, X.ink, ls = -0.02f)
+        app.expenseslog.ui.canvas.T("Every spend, category, budget, rule and setting on this phone is wiped. Kharcha starts again from Welcome.", 15, 400, X.t2, lh = 1.5f)
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(X.over.bg).padding(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            app.expenseslog.ui.canvas.T("This can’t be undone", 15, 600, X.over.fg)
+            app.expenseslog.ui.canvas.T(if (backedUp) "Your last backup isn’t touched, but anything added since is gone." else "Google Drive backup is off, so there is no copy to restore from. Export first if you want one.", 14, 400, X.t2, lh = 1.45f)
+        }
+        Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(56.dp).clip(CircleShape).background(X.over.fg).clickable { confirmDelete = false; onDeleteAll() }, contentAlignment = Alignment.Center) { app.expenseslog.ui.canvas.T("Delete everything", 16, 600, Color.White) }
+        app.expenseslog.ui.l2.L2Button("Cancel", app.expenseslog.ui.l2.L2Btn.TEXT, 48) { confirmDelete = false }
+    } } }
     soon?.let {
         AlertDialog(
             onDismissRequest = { soon = null },
@@ -263,8 +259,8 @@ fun RulesScreen(vm: KharchaViewModel, rules: List<CategoryRuleEntity>, onBack: (
                 app.expenseslog.ui.l2.L2Header("Rules", "${rules.size} rule" + (if (rules.size == 1) "" else "s") + " · ${people.size} " + (if (people.size == 1) "person" else "people") + ", ${merchants.size} shop" + (if (merchants.size == 1) "" else "s"), close = false, onBack = onBack)
             }
             Spacer(Modifier.height(16.dp))
-            app.expenseslog.ui.canvas.T("Made when you turn on “Always use this”. It starts on for shops and apps, and off for people, since you pay them for different things. Tap one to change or delete it.", 14, 400, X.t2, lh = 1.5f)
-            if (rules.isEmpty()) Box(Modifier.padding(top = 22.dp)) { app.expenseslog.ui.home.EmptyCard(app.expenseslog.ui.l2.L2I.sliders, "No rules yet", "Turn on “Always use this” when you check a spend, and Kharcha files that shop the same way every time.", null, null) {} }
+            app.expenseslog.ui.canvas.T("Made when you approve a shop or app, so its next SMS is filled in the same way. People start off, since you pay them for different things. Tap one to change or delete it.", 14, 400, X.t2, lh = 1.5f)
+            if (rules.isEmpty()) Box(Modifier.padding(top = 22.dp)) { app.expenseslog.ui.home.EmptyCard(app.expenseslog.ui.l2.L2I.sliders, "No rules yet", "Approve a spend from a shop, and Kharcha files that shop the same way every time.", null, null) {} }
         }
         listOf("People" to people, "Shops" to merchants).forEach { (title, list) ->
             if (list.isNotEmpty()) item {
@@ -363,7 +359,7 @@ fun NewSpendsScreen(prefs: app.expenseslog.AppPrefs, onBack: () -> Unit) = app.e
                 T("Android settings", 14, 500); Spacer(Modifier.width(8.dp)); Icon(L.ExternalLink, null, tint = C.ink, modifier = Modifier.size(16.dp))
             }
         }
-        T("Swiped-away spends always wait on Home under To check.", 13, 400, g, Modifier.padding(horizontal = 24.dp))
+        T("Swiped-away spends wait for you behind the bell on Home.", 13, 400, g, Modifier.padding(horizontal = 24.dp))
     }
     if (sheet) ReminderTimeSheet({ sheet = false }) { time = it; sheet = false }
 }

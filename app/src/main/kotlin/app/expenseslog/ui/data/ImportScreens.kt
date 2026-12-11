@@ -140,7 +140,7 @@ fun ImportScreen(onBack: () -> Unit, onActivity: () -> Unit) {
             transitionSpec = { pushPop(stepOrder.indexOf(targetState) >= stepOrder.indexOf(initialState)) }) { current ->
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
             when (current) {
-                "start" -> StartStep(error) { pick.launch(arrayOf("*/*")) }
+                "start" -> { StartStep(error) { pick.launch(arrayOf("*/*")) }; LastImport() }
                 "kharcha" -> kfile?.let { k -> KharchaStep(file!!.name, k, replace) { replace = it } }
                 "reading" -> reading?.let { r -> ReadingStep(file!!.name, r) { mode -> reading = Importer.readRows(r.table, mode) } }
                 "categories" -> CategoriesStep(matches, cats) { matches = it.toList() }
@@ -196,6 +196,37 @@ private fun Heading(step: String?, title: String, body: String?) {
 }
 
 /** 13.1 */
+/** 13.1: the last import, which can be undone for 30 days. */
+@Composable
+private fun LastImport() {
+    val kapp = LocalContext.current.app
+    val scope = rememberCoroutineScope()
+    val at = kapp.prefs.lastImportTo
+    val until = at + 30L * 24 * 60 * 60 * 1000
+    var n by remember { mutableIntStateOf(0) }
+    var sure by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(at) { n = withContext(Dispatchers.IO) { Importer.undoable(kapp.database, kapp.prefs.lastImportFrom, at) } }
+    if (n == 0 || System.currentTimeMillis() > until) return
+    val L2 = app.expenseslog.ui.l2.L2
+    fun day(m: Long) = app.expenseslog.ui.Dates.dayMonth(app.expenseslog.ui.Dates.date(m))
+    app.expenseslog.ui.canvas.CanvasSized { Column(Modifier.fillMaxWidth().padding(top = 22.dp)) {
+        app.expenseslog.ui.canvas.T("Last import", 14, 600, L2.t2)
+        Row(Modifier.fillMaxWidth().padding(vertical = 13.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f)) {
+                app.expenseslog.ui.canvas.T("$n transaction" + (if (n == 1) "" else "s") + " · " + day(at), 16, 600, L2.ink)
+                app.expenseslog.ui.canvas.T("You can undo it until " + day(until) + ".", 13, 400, L2.t3)
+            }
+            Box(Modifier.height(40.dp).clip(KShape.pill).background(L2.grey).clickable { sure = true }.padding(horizontal = 16.dp), contentAlignment = Alignment.Center) { app.expenseslog.ui.canvas.T("Undo import", 14, 600, L2.ink) }
+        }
+    } }
+    if (sure) app.expenseslog.ui.kit.KSheet({ sure = false }) { app.expenseslog.ui.canvas.CanvasSized { Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        app.expenseslog.ui.l2.L2SheetHead("Undo this import?", "The $n transaction" + (if (n == 1) "" else "s") + " it added are removed. Your own spends aren’t touched.") { sure = false }
+        app.expenseslog.ui.l2.L2Button("Undo import") { sure = false
+            scope.launch { withContext(Dispatchers.IO) { Importer.undo(kapp.database, kapp.prefs.lastImportFrom, kapp.prefs.lastImportTo) }; n = 0; app.expenseslog.ui.kit.AppToast.show("Import undone") } }
+        app.expenseslog.ui.l2.L2Button("Keep it", app.expenseslog.ui.l2.L2Btn.TEXT, 48) { sure = false }
+    } } }
+}
+
 @Composable
 private fun StartStep(error: String?, onPick: () -> Unit) {
     Heading(null, "Bring in your spends", "Pick an Excel or CSV file. Kharcha reads it on this phone and shows you everything before it saves a thing.")

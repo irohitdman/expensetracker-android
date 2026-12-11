@@ -277,7 +277,7 @@ private fun FilterSheet(all: List<TransactionEntity>, searched: List<Transaction
     }
 }
 
-private fun incomeIcon(name: String): ImageVector = when (name) { "Salary" -> modeIconVector("banknote"); "Refund" -> modeIconVector("repeat"); "Gift" -> modeIconVector("gift"); "Interest" -> modeIconVector("coins"); "Sold" -> iconVector("tag"); else -> L.MoreHoriz }
+private fun incomeIcon(name: String): ImageVector = when (name) { "Salary" -> modeIconVector("banknote"); "Refund", "Cashback" -> modeIconVector("repeat"); "Gift" -> modeIconVector("gift"); "Interest" -> modeIconVector("coins"); "Sold" -> iconVector("tag"); else -> L.MoreHoriz }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable private fun Group(title: String, note: String?, content: @Composable () -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

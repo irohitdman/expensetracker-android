@@ -52,7 +52,7 @@ fun ChangeCategorySheet(t: TransactionEntity, onClose: () -> Unit, onSave: (Stri
     var sub by remember { mutableStateOf(t.subcategoryKey) }
     var other by remember { mutableStateOf(t.isCredit) }
     val spend = Catalog.expense()
-    val tiles = if (other) Catalog.income() + spend.drop(8) else spend.take(8)
+    val tiles = if (other) Catalog.income() else spend
     val done = cat != null && (sub != null || Catalog.subs(cat!!).isEmpty())
     KSheet(onClose) { CanvasSized { Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
         CSheetHead("Change category", Ledger.title(t).substringBefore(" · ") + " · " + Money.format(t.amountPaise) + " · now " + Catalog.label(t.categoryKey, t.subcategoryKey), onClose)
@@ -126,7 +126,7 @@ fun SplitSheet(t: TransactionEntity, onClose: () -> Unit, onSave: (List<LedgerRe
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(Modifier.weight(1f).height(52.dp).clip(RoundedCornerShape(16.dp)).background(C.line2).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         T("₹", 18, 600, Color(0xFF5A6271))
-                        BasicTextField(p.amount, { v -> p.amount = v.filter { it.isDigit() || it == '.' } }, singleLine = true,
+                        BasicTextField(p.amount, { v -> p.amount = v.filter { it.isDigit() || it == '.' } }, singleLine = true, cursorBrush = androidx.compose.ui.graphics.SolidColor(app.expenseslog.ui.l2.L2.orange),
                             textStyle = TextStyle(fontFamily = Geist, fontSize = 18.sp, fontWeight = FontWeight(600), color = C.ink, fontFeatureSettings = TNUM), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                     }
                     val c = p.cat
@@ -152,7 +152,7 @@ fun SplitSheet(t: TransactionEntity, onClose: () -> Unit, onSave: (List<LedgerRe
         CButton("Save split", ok) { onSave(parts.map { LedgerRepository.SplitPart(Money.parse(it.amount)!!, it.cat!!, it.sub) }) }
     } } }
     picking?.let { p ->
-        val cats = (if (t.isCredit) Catalog.income() else Catalog.expense()).take(8)
+        val cats = (if (t.isCredit) Catalog.income() else Catalog.expense())
         KSheet({ picking = null }) { CanvasSized { Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
             CSheetHead("Category for " + Money.format(Money.parse(p.amount) ?: 0), null) { picking = null }
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {

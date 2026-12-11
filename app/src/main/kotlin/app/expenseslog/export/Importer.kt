@@ -386,6 +386,10 @@ object Importer {
     }
 
     /** Settings › Import › Undo: removes the rows the last import added (30 days). */
+    /** How many spends [undo] would remove. */
+    fun undoable(db: AppDatabase, since: Long, until: Long): Int =
+        if (until <= 0) 0 else db.openHelper.readableDatabase.query("SELECT COUNT(*) FROM transactions WHERE categorySource = '$IMPORT_SOURCE' AND createdAt BETWEEN $since AND $until").use { if (it.moveToFirst()) it.getInt(0) else 0 }
+
     suspend fun undo(db: AppDatabase, since: Long, until: Long) {
         db.openHelper.writableDatabase.execSQL("DELETE FROM transactions WHERE categorySource = '$IMPORT_SOURCE' AND createdAt BETWEEN $since AND $until")
     }

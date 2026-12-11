@@ -22,6 +22,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -52,6 +54,28 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 
 private val T635 = Color(0xFF5A6271)
+
+/** F2: a title used before, with the category it last had and how often it was used. */
+private class PastTitle(val name: String, val cat: String?, val sub: String?, val count: Int, val lastAt: Long, val typed: Boolean)
+
+private fun pastTitles(all: List<TransactionEntity>, income: Boolean): List<PastTitle> =
+    all.filter { it.isCredit == income && !it.counterparty.isNullOrBlank() && app.expenseslog.ui.Ledger.isListed(it) }
+        .groupBy { it.counterparty!!.trim().lowercase() }.map { (_, rows) ->
+            val by = rows.sortedByDescending { it.occurredAt }
+            val filed = by.firstOrNull { it.categoryKey != "uncategorized" }
+            PastTitle(by[0].counterparty!!.trim(), filed?.categoryKey, filed?.subcategoryKey, rows.size, by[0].occurredAt, rows.any { it.source == TxnSource.MANUAL })
+        }
+
+/** Titles with a word starting with what's typed, the most used first. */
+private fun matchTitles(past: List<PastTitle>, typed: String): List<PastTitle> {
+    val q = typed.trim().lowercase()
+    if (q.isEmpty()) return emptyList()
+    return past.filter { p -> val n = p.name.lowercase(); n != q && (n.startsWith(q) || n.split(' ', '-', '.').any { it.startsWith(q) }) }
+        .sortedWith(compareByDescending<PastTitle> { it.count }.thenByDescending { it.lastAt }).take(4)
+}
+
+/** Lays its content out below this point without taking any room, so it floats over what follows. */
+private fun Modifier.floating() = layout { m, c -> val p = m.measure(c.copy(minHeight = 0, maxHeight = androidx.compose.ui.unit.Constraints.Infinity)); layout(p.width, 0) { p.place(0, 0) } }
 private val Hint = Color(0xFF8E95A2)
 
 /** 6.1 keypad, then 6.2 / 6.2b: the same layout as a transaction. */
@@ -81,8 +105,8 @@ fun AddFlow(day: LocalDate, recent: List<TransactionEntity>, vm: KharchaViewMode
     val past = atDay != today
     val dateLabel = if (timeSet) Dates.whenLabel(at, today) else Dates.weekdayDayMonth(atDay) + " · Add a time"
     val chipLine = (if (atDay == today) "Today, " + Dates.dayMonth(atDay) else Dates.weekdayDayMonth(atDay)) + " · " + PaymentModes.byKey(mode).name
-    val ok = paise > 0 && if (income) (received || lastMode != null) && sub != null else cat != null && sub != null
-    val fake = remember(income, cat, sub, paise, title) { TransactionEntity(amountPaise = paise, isCredit = income, type = if (income) TxnType.INCOME else TxnType.EXPENSE, occurredAt = at, instrumentId = null, counterparty = title.ifBlank { "This spend" }, vpa = null, payeeKey = null, categoryKey = cat ?: "uncategorized", subcategoryKey = sub, categorySource = "USER", source = TxnSource.MANUAL, rawSmsId = null, reference = null, channel = "CASH", note = null, status = TxnStatus.CONFIRMED) }
+    val ok = paise > 0 && if (income) (received || lastMode != null) && sub != null else cat != null && (sub != null || Catalog.subs(cat!!).isEmpty())
+    val fake = remember(income, cat, sub, paise, title) { TransactionEntity(amountPaise = paise, isCredit = income, type = if (income) TxnType.INCOME else TxnType.EXPENSE, occurredAt = at, instrumentId = null, counterparty = title.ifBlank { "No title yet" }, vpa = null, payeeKey = null, categoryKey = cat ?: "uncategorized", subcategoryKey = sub, categorySource = "USER", source = TxnSource.MANUAL, rawSmsId = null, reference = null, channel = "CASH", note = null, status = TxnStatus.CONFIRMED) }
     BackHandler(enabled = step == 1) { step = 0 }
     val X = app.expenseslog.ui.l2.L2
     val I = app.expenseslog.ui.l2.L2I
@@ -134,14 +158,26 @@ fun AddFlow(day: LocalDate, recent: List<TransactionEntity>, vm: KharchaViewMode
                     }
                 }
                 Spacer(Modifier.height(4.dp))
-                app.expenseslog.ui.l2.L2Button("Next", enabled = paise > 0) { step = 1 }
+                app.expenseslog.ui.l2.L2Button("Next", enabled = paise > 0) {
+                    // F7: the category (or type) is picked right here, over the keypad; once it is set, Next goes straight on.
+                    if (if (income) sub != null else cat != null) step = 1 else sheet = if (income) "type" else "category"
+                }
             }
         }
     } else {
         // 6.2 / 6.2b: the same skeleton as a transaction.
-        val suggestions = remember(recent) { recent.filter { it.source == TxnSource.MANUAL && !it.counterparty.isNullOrBlank() && it.isCredit == income }.sortedByDescending { it.occurredAt }.mapNotNull { it.counterparty }.distinct().take(3) }
-        Box(Modifier.fillMaxSize().background(Color.White).imePadding()) {
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().padding(start = 22.dp, end = 22.dp, top = 22.dp, bottom = 170.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        val used = remember(recent, income) { pastTitles(recent, income) }
+        val recentTitles = remember(used) { used.filter { it.typed }.sortedByDescending { it.lastAt }.take(4) }
+        var titleFocus by remember { mutableStateOf(false) }
+        var noteFocus by remember { mutableStateOf(false) }
+        val focus = androidx.compose.ui.platform.LocalFocusManager.current
+        fun pick(p: PastTitle) {
+            title = p.name; focus.clearFocus()
+            if (if (income) sub == null else cat == null) { cat = p.cat; sub = p.sub }
+        }
+        // F8: only the form sits above the keyboard. The Save bar stays at the bottom, so the keyboard covers it.
+        Box(Modifier.fillMaxSize().background(Color.White)) {
+            Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).statusBarsPadding().padding(start = 22.dp, end = 22.dp, top = 22.dp, bottom = if (imeUp) 260.dp else 190.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                 app.expenseslog.ui.l2.L2Header(if (income) "Add money in" else "Add a spend", null, close = true, onBack = onClose)
                 app.expenseslog.ui.l2.TxHero(if (income) X.track.bg else X.grey) {
                     if (income) {
@@ -159,23 +195,32 @@ fun AddFlow(day: LocalDate, recent: List<TransactionEntity>, vm: KharchaViewMode
                 // straight away (P4); Paid with / Received in stays a row because it opens a picker.
                 app.expenseslog.ui.l2.ClearFocusWhenImeCloses()
                 Column {
-                    app.expenseslog.ui.l2.L2Field(title, { title = it }, if (income) "Where did it come from? (optional)" else "What was it for? (optional)",
-                        fieldLabel = "Title", label = "Title", modifier = Modifier.padding(top = 4.dp, bottom = 14.dp),
-                        below = if (title.isBlank() && suggestions.isNotEmpty()) ({
+                    Column(Modifier.zIndex(2f)) {
+                    app.expenseslog.ui.l2.L2Field(title, { title = it }, if (income) "Where it came from (optional)" else "What was it for? (optional)",
+                        fieldLabel = "Title", label = "Title", modifier = Modifier.padding(top = 4.dp), onFocus = { titleFocus = it },
+                        below = if (!titleFocus && title.isBlank() && recentTitles.isNotEmpty()) ({
                             @OptIn(ExperimentalLayoutApi::class)
                             FlowRow(Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                suggestions.forEach { sg -> Box(Modifier.height(32.dp).clip(CircleShape).background(X.grey).clickable { title = sg }.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) { T(sg, 13, 500, X.ink, maxLines = 1) } }
+                                recentTitles.forEach { sg -> Box(Modifier.height(32.dp).clip(CircleShape).background(X.grey).clickable { pick(sg) }.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) { T(sg.name, 13, 500, X.ink, maxLines = 1) } }
                             }
                         }) else null)
+                    val hits = if (titleFocus) matchTitles(used, title) else emptyList()
+                    if (hits.isNotEmpty()) Box(Modifier.floating().padding(top = 8.dp)) { SuggestCard(hits, income) { pick(it) } }
+                    Spacer(Modifier.height(14.dp))
+                    }
                     app.expenseslog.ui.l2.FieldRow(app.expenseslog.ui.kit.modeIconVector(PaymentModes.byKey(mode).icon), if (income) "Received in" else "Paid with",
                         if (income && !received && lastMode == null) null else paidName, "Pick an account", sub = if (income && !received && lastMode == null) null else "Last used") { sheet = "mode" }
                     app.expenseslog.ui.l2.L2Field(note, { note = it }, "Add a note", fieldLabel = "Note", label = "Note", singleLine = false, minLines = 2, minHeight = 84,
-                        imeAction = androidx.compose.ui.text.input.ImeAction.Default, modifier = Modifier.padding(top = 4.dp))
+                        imeAction = androidx.compose.ui.text.input.ImeAction.Default, modifier = Modifier.padding(top = 4.dp), onFocus = { noteFocus = it },
+                        below = if (noteFocus) ({ NoteTags(note) { note = it } }) else null)
                 }
             }
-            if (!imeUp) Box(Modifier.align(Alignment.BottomCenter)) {
-                app.expenseslog.ui.l2.TxFooter(if (ok) null else if (income) (if (sub == null) "Pick a type to save." else "Pick where it came in to save.") else "Pick a category to save.", null, "Save", ok) {
-                    vm.addManualTitled(paise, income, if (income) (cat ?: "income") else cat!!, sub, title.trim().ifEmpty { null }, note.trim(), at, mode, account); onClose()
+            Box(Modifier.align(Alignment.BottomCenter)) {
+                app.expenseslog.ui.l2.TxFooter(if (ok) null else if (income) (if (sub == null) "Pick a type to save." else "Pick where it came in to save.") else if (cat != null) "Pick a subcategory to save." else "Pick a category to save.", null, "Save", ok) {
+                    vm.addManualTitled(paise, income, if (income) (cat ?: "income") else cat!!, sub, title.trim().ifEmpty { null }, note.trim(), at, mode, account) { id ->
+                        app.expenseslog.ui.kit.AppToast.showUndo("Saved " + Money.format(paise)) { vm.deleteManual(id) }
+                    }
+                    onClose()
                 }
             }
         }
@@ -187,18 +232,52 @@ fun AddFlow(day: LocalDate, recent: List<TransactionEntity>, vm: KharchaViewMode
         else { at = v; timeSet = !(Dates.dateTime(v).hour == 23 && Dates.dateTime(v).minute == 59) }
     } }
     when (sheet) {
-        "category" -> CategorySheet(fake, { sheet = null }) { c, s -> cat = c; sub = s; sheet = null }
+        "category" -> CategorySheet(fake, { sheet = null }) { c, s -> cat = c; sub = s; sheet = null; step = 1 }
         "type" -> KSheet({ sheet = null }) { CanvasSized { Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             app.expenseslog.ui.l2.L2SheetHead("What came in?", "Pick the type of money in.") { sheet = null }
             @OptIn(ExperimentalLayoutApi::class)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Catalog.income().flatMap { root -> Catalog.subs(root.key).map { root.key to it } }.forEach { (root, s) ->
                     val on = s.key == sub
-                    Box(Modifier.height(40.dp).clip(CircleShape).background(if (on) app.expenseslog.ui.l2.L2.ink else app.expenseslog.ui.l2.L2.grey).clickable { cat = root; sub = s.key; sheet = null }.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) { T(s.name, 14, 500, if (on) Color.White else app.expenseslog.ui.l2.L2.ink, maxLines = 1) }
+                    Box(Modifier.height(40.dp).clip(CircleShape).background(if (on) app.expenseslog.ui.l2.L2.ink else app.expenseslog.ui.l2.L2.grey).clickable { cat = root; sub = s.key; sheet = null; step = 1 }.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) { T(s.name, 14, 500, if (on) Color.White else app.expenseslog.ui.l2.L2.ink, maxLines = 1) }
                 }
             }
         } } }
         "mode" -> app.expenseslog.ui.payment.PaidWithSheet(vm, mode, account, onPick = { m, a -> mode = m; account = a; received = true; sheet = null }, onClose = { sheet = null })
+    }
+}
+
+/** The past titles that match what's being typed, floating under the field. */
+@Composable
+private fun SuggestCard(hits: List<PastTitle>, income: Boolean, onPick: (PastTitle) -> Unit) {
+    val X = app.expenseslog.ui.l2.L2
+    val shape = RoundedCornerShape(18.dp)
+    Column(Modifier.fillMaxWidth().shadow(12.dp, shape, ambientColor = Color(0x3314171C), spotColor = Color(0x3314171C)).clip(shape).background(Color.White).border(1.dp, X.line, shape)) {
+        hits.forEachIndexed { i, p ->
+            if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(X.line))
+            Row(Modifier.fillMaxWidth().clickable { onPick(p) }.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                val key = p.cat ?: "uncategorized"
+                Box(Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(if (income) Color(0xFFDCF3E5) else catSoft(key)), contentAlignment = Alignment.Center) {
+                    Icon(if (income) L.CallReceived else iconVector(Catalog.icon(key)), null, tint = if (income) X.green else catColor(key), modifier = Modifier.size(16.dp))
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    T(p.name, 15, 600, X.ink, maxLines = 1)
+                    val where = if (p.cat == null) null else if (income) Catalog.subName(p.sub) ?: "Money in" else Catalog.label(p.cat, p.sub)
+                    T(listOfNotNull(where, "${p.count} " + if (p.count == 1) "time" else "times").joinToString(" · "), 13, 400, X.t3, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+/** The tags offered while a note is being written. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun NoteTags(note: String, onChange: (String) -> Unit) {
+    FlowRow(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf("Work" to "#work", "Shared" to "#shared", "Gift" to "#gift", "To claim back" to "#to-claim-back").forEach { (label, tag) ->
+            Box(Modifier.height(32.dp).clip(CircleShape).background(app.expenseslog.ui.l2.L2.grey).clickable { if (!note.contains(tag)) onChange((note.trimEnd() + " " + tag).trimStart()) }.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) { T(label, 13, 500, app.expenseslog.ui.l2.L2.ink, maxLines = 1) }
+        }
     }
 }
 

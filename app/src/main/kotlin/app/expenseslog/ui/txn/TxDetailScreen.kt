@@ -172,8 +172,8 @@ fun TxDetailScreen(id: Long, vm: KharchaViewModel, openCategory: Boolean, onBack
     val waiting = t.status == TxnStatus.PENDING || t.status == TxnStatus.NEEDS_REVIEW
     var pickCat by remember(t.id) { mutableStateOf(t.categoryKey.takeIf { it != "uncategorized" }) }
     var pickSub by remember(t.id) { mutableStateOf(t.subcategoryKey) }
-    var always by remember(t.id) { mutableStateOf(false) }
-    var renameAll by remember { mutableStateOf(false) } // E7 board PM-Tx-Rename: off until switched on
+    // F4: on by default for shops and apps, off for people. The line above Approve flips it.
+    var always by remember(t.id) { mutableStateOf(t.payeeKey != null && !Categorish.person(t)) }
     var payeeCount by remember { mutableStateOf(0) }
     var smsBody by remember { mutableStateOf<String?>(null) }
     var smsSender by remember { mutableStateOf<String?>(null) }
@@ -195,13 +195,21 @@ fun TxDetailScreen(id: Long, vm: KharchaViewModel, openCategory: Boolean, onBack
     val newName = name.trim().takeIf { it.isNotEmpty() && it != title0 }
     val dirty = amount != base.amountPaise || newName != null || note.trim() != base.note.orEmpty() || at != base.occurredAt
     fun save(after: () -> Unit = {}) {
-        vm.updateDetails(t.id, amount, newName, note.trim(), at, renameAll)
+        vm.updateDetails(t.id, amount, newName, note.trim(), at, false)
         after()
+    }
+    /** Saves, and after a new title asks in the toast about the payee's other spends (F4). */
+    fun saveAndAsk() {
+        val key = t.payeeKey; val others = payeeCount - 1; val to = newName
+        save()
+        if (to != null && key != null && others > 0) AppToast.showAction("Saved. Rename the other $others from $title0 too?", "Rename all") {
+            vm.renameOthers(key, to) { old -> AppToast.showUndo("Renamed all ${others + 1} to $to") { vm.restoreTitles(old.filter { it.id != t.id }) } }
+        } else AppToast.show("Saved")
     }
     fun goBack() { if (dirty) sheet = "discard" else onBack() }
     BackHandler(enabled = dirty && sheet == null) { goBack() }
     val bank = vm.instrumentLabel(t.instrumentId)
-    val ready = !waiting || (pickCat != null && pickSub != null)
+    val ready = !waiting || (pickCat != null && (pickSub != null || Catalog.subs(pickCat!!).isEmpty()))
     val editing = mode != null
     // P4: what's typed is already kept, so closing the keyboard (Back, swipe, Done) just ends the edit and
     // the Save bar comes back. The bar hides only while the keyboard is actually up.
@@ -212,8 +220,9 @@ fun TxDetailScreen(id: Long, vm: KharchaViewModel, openCategory: Boolean, onBack
     val X = app.expenseslog.ui.l2.L2
     val I = app.expenseslog.ui.l2.L2I
     val fromLine = if (t.rawSmsId != null) "From " + (bank?.substringBefore(" ••")?.let { "an $it Bank SMS" } ?: "a bank SMS") else "Added by you"
-    Box(Modifier.fillMaxSize().background(Color.White).imePadding()) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().padding(start = 22.dp, end = 22.dp, top = 22.dp, bottom = 170.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+    // F8: only the content sits above the keyboard; the bar stays at the bottom, under it.
+    Box(Modifier.fillMaxSize().background(Color.White)) {
+        Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).statusBarsPadding().padding(start = 22.dp, end = 22.dp, top = 22.dp, bottom = if (imeUp) 260.dp else 190.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
             app.expenseslog.ui.l2.L2Header(if (waiting) "Check this spend" else Ledger.title(t), fromLine, close = waiting, onBack = { goBack() },
                 right = if (waiting) null else ({ app.expenseslog.ui.l2.L2RoundButton(L.MoreHoriz, "More options") { sheet = "menu" } }))
             // The grey card: category pill, amount with its pencil, date pill.
@@ -256,51 +265,30 @@ fun TxDetailScreen(id: Long, vm: KharchaViewModel, openCategory: Boolean, onBack
             // E7 (boards PM-Tx-Detail, PM-Tx-Rename, PM-Tx-Note): Title and Note are tone fields that focus in place.
             // What's typed counts at once (P4); Rename shows its switch under the field, Note its #tag chips.
             app.expenseslog.ui.l2.ClearFocusWhenImeCloses()
-            var titleFocus by remember { mutableStateOf(false) }
             var noteFocus by remember { mutableStateOf(false) }
             Column {
-                app.expenseslog.ui.l2.L2Field(name, { name = it }, "Add a title", fieldLabel = "Title", label = "Title", modifier = Modifier.padding(top = 4.dp, bottom = 14.dp),
-                    onFocus = { titleFocus = it },
-                    below = if (t.payeeKey != null && payeeCount > 1 && (titleFocus || name.trim() != title0)) ({
-                        Row(Modifier.fillMaxWidth().padding(top = 6.dp, start = 4.dp).clickable { renameAll = !renameAll }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                T("Rename all $payeeCount from " + (t.vpa ?: title0), 15, 600, X.ink, maxLines = 1)
-                                T(if (renameAll) "On: every spend from here gets this name" else "Off: only this spend changes", 13, 400, X.t2, maxLines = 1)
-                            }
-                            app.expenseslog.ui.l2.L2Switch(renameAll) { renameAll = it }
-                        }
-                    }) else null)
+                app.expenseslog.ui.l2.L2Field(name, { name = it }, "Add a title (optional)", fieldLabel = "Title", label = "Title", modifier = Modifier.padding(top = 4.dp, bottom = 14.dp))
                 app.expenseslog.ui.l2.FieldRow(app.expenseslog.ui.kit.modeIconVector(PaymentModes.byKey(PaymentModes.keyOf(t)).icon), if (t.isCredit) "Received in" else "Paid with", vm.paidWithLabel(t), "Pick how it was paid",
                     sub = app.expenseslog.ui.payment.paidWithNote(t, smsBody)) { sheet = "mode" }
                 app.expenseslog.ui.l2.L2Field(note, { note = it }, "Add a note", fieldLabel = "Note", label = "Note", singleLine = false, minLines = 2, minHeight = 84,
                     imeAction = ImeAction.Default, modifier = Modifier.padding(top = 4.dp), onFocus = { noteFocus = it },
-                    below = if (noteFocus) ({
-                        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-                        androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf("#work", "#shared", "#gift", "#to-claim-back").forEach { tag ->
-                                Box(Modifier.height(32.dp).clip(CircleShape).background(X.grey).clickable { if (!note.contains(tag)) note = (note.trimEnd() + " " + tag).trimStart() }.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) { T(tag, 13, 500, X.ink, maxLines = 1) }
-                            }
-                        }
-                    }) else null)
-                if (waiting && t.payeeKey != null) {
-                    val person = Categorish.person(t)
-                    app.expenseslog.ui.l2.AlwaysRow(name, if (person) "Off for people, since you pay them for different things." else "On for shops and apps. New $name SMS will be filled the same way.", always) { always = it }
-                }
+                    below = if (noteFocus) ({ app.expenseslog.ui.add.NoteTags(note) { note = it } }) else null)
             }
             smsBody?.let { body ->
-                app.expenseslog.ui.l2.SmsCard(bank?.substringBefore(" ••")?.let { "$it Bank" } ?: (smsSender ?: "Bank")) { app.expenseslog.ui.payment.SmsWithEvidence(body, PaymentModes.keyOf(t)) }
+                app.expenseslog.ui.l2.SmsRow(bank?.substringBefore(" ••")?.let { "$it Bank" } ?: (smsSender ?: "Bank")) { app.expenseslog.ui.payment.SmsWithEvidence(body, PaymentModes.keyOf(t)) }
             }
         }
-        if (!imeUp && sheet == null) Box(Modifier.align(Alignment.BottomCenter)) {
+        Box(Modifier.align(Alignment.BottomCenter)) {
             if (waiting) app.expenseslog.ui.l2.TxFooter(
-                if (!ready) "Pick a category and its type to approve." else if (always) "Saves this and uses it every time for $name." else "Just this one. Kharcha will ask again next time you pay $name.",
+                if (!ready) (if (pickCat == null) "Pick a category to approve." else "Pick a subcategory to approve.") else if (t.payeeKey == null) null else if (always) "New $title0 SMS will be filled in the same way." else "Just this one. Kharcha will ask again next time.",
                 "Not a spend", "Approve", ready,
+                hintLink = if (!ready || t.payeeKey == null) null else if (always) "Just this once" else "Every time", onHintLink = { always = !always },
                 onSecondary = {
                     vm.notSpending(t.id, NotSpending.NOT_EXPENSE, false)
                     AppToast.showUndo("Not a spend · " + name + " " + Money.whole(amount)) { vm.undo(t.id) }
                     onBack()
                 }) { save(); vm.approve(t.id, pickCat!!, pickSub, always); AppToast.showUndo("Saved " + Money.whole(amount) + " at " + name) { vm.undo(t.id) }; onBack() }
-            else app.expenseslog.ui.l2.TxFooter(if (dirty) "You have changes that aren’t saved" else "No changes yet", null, "Save", dirty) { save(); AppToast.show("Saved"); onBack() }
+            else app.expenseslog.ui.l2.TxFooter(if (name.isBlank()) "No title: it shows as $title0" else if (dirty) "You have changes that aren’t saved" else "No changes yet", null, "Save", dirty) { saveAndAsk(); onBack() }
         }
     }
 
@@ -309,7 +297,7 @@ fun TxDetailScreen(id: Long, vm: KharchaViewModel, openCategory: Boolean, onBack
     fun saveCategory(cat: String, sub: String?, applyTo: ApplyTo) { vm.recategorize(t.id, cat, sub, applyTo); AppToast.show("Saved as " + Catalog.label(cat, sub)) }
     when (sheet) {
         "mode" -> app.expenseslog.ui.payment.ChangeModeSheet(vm, t) { sheet = null }
-        "category" -> if (waiting) CategorySheet(t.copy(categoryKey = pickCat ?: "uncategorized", subcategoryKey = pickSub), { sheet = null }) { c, s -> pickCat = c; pickSub = s; always = always || t.vpa?.contains("@") == true && !Categorish.person(t); sheet = null }
+        "category" -> if (waiting) CategorySheet(t.copy(categoryKey = pickCat ?: "uncategorized", subcategoryKey = pickSub), { sheet = null }) { c, s -> pickCat = c; pickSub = s; sheet = null }
         else ChangeCategorySheet(t, onClose = { sheet = null }) { cat, sub ->
             if (cat == "__not_spending") { sheet = "notspending"; return@ChangeCategorySheet }
             if (t.payeeKey != null && payeeCount > 1) { pendingPick = cat to sub; sheet = "applyto" }
@@ -348,7 +336,7 @@ fun TxDetailScreen(id: Long, vm: KharchaViewModel, openCategory: Boolean, onBack
                 T("Discard changes?", 20, 600)
                 T("You changed " + (if (ch.size > 1) ch.dropLast(1).joinToString(", ") + " and " + ch.last() else ch.joinToString()) + ". If you go back without saving, it stays as it was.", 14, 400, T635, lh = 1.45f)
             }
-            Btn52("Save and go back", C.ink, C.white) { sheet = null; save(); onBack() }
+            Btn52("Save and go back", C.ink, C.white) { sheet = null; saveAndAsk(); onBack() }
             Btn52("Discard", C.line2, C.upFg) { sheet = null; onBack() }
             T("Keep editing", 15, 600, T635, align = TextAlign.Center, modifier = Modifier.fillMaxWidth().clickable { sheet = null }.padding(12.dp))
         } } }

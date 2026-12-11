@@ -44,7 +44,7 @@ import app.expenseslog.ui.l2.L2RoundButton
 
 private class Handled(val t: TransactionEntity, val no: Boolean, val saved: String?)
 
-private fun ready(t: TransactionEntity) = t.categoryKey != "uncategorized" && t.subcategoryKey != null
+private fun ready(t: TransactionEntity) = t.categoryKey != "uncategorized" && (t.subcategoryKey != null || Catalog.subs(t.categoryKey).isEmpty())
 
 /**
  * 5.10 To check: one grey card per spend (tap it to open, tap the pill to pick in place), folded rows
@@ -82,7 +82,7 @@ fun ToCheckScreen(vm: KharchaViewModel, pending: List<TransactionEntity>, manual
         Spacer(Modifier.height(8.dp))
         handled.forEach { h -> Folded(h) { undo(h) } }
         open.forEach { t -> OpenCard(t, vm, { onOpen(t.id) }, { picking = t }, { no(t) }, { if (ready(t)) approve(t) }) }
-        T("Spends you swipe away land here. If any are left, you get one reminder at 9 PM.", 13, 400, L2.t2, lh = 1.5f, modifier = Modifier.padding(top = 8.dp))
+        T("Spends you swipe away land here. If any are left, your daily reminder brings you back.", 13, 400, L2.t2, lh = 1.5f, modifier = Modifier.padding(top = 8.dp))
     }
     picking?.let { t ->
         CategorySheet(t, { picking = null }, verb = "Save as") { cat, sub ->
@@ -140,7 +140,7 @@ private fun OpenCard(t: TransactionEntity, vm: KharchaViewModel, onOpen: () -> U
             T((if (t.isCredit) "+" else "") + Money.whole(t.amountPaise), 17, 600, if (t.isCredit) L2.green else L2.ink, num = true)
         }
         // The pill: tinted when filed, outlined when a type is missing, dashed with no category.
-        val label = when { ok -> Catalog.subName(t.subcategoryKey) ?: ""; known -> Catalog.categoryName(t.categoryKey) + " · pick a type"; else -> "Pick a category" }
+        val label = when { ok -> Catalog.subName(t.subcategoryKey) ?: Catalog.categoryName(t.categoryKey); known -> Catalog.categoryName(t.categoryKey) + " · pick a subcategory"; else -> "Pick a category" }
         val pillMod = when {
             ok -> Modifier.background(Color.White)
             known -> Modifier.background(Color.White)
@@ -150,7 +150,7 @@ private fun OpenCard(t: TransactionEntity, vm: KharchaViewModel, onOpen: () -> U
             val fg = if (known) catText(t.categoryKey) else L2.ink
             T(label, 13, 600, fg, maxLines = 1); if (known) Icon(L2I.chevDown, null, tint = fg, modifier = Modifier.size(13.dp))
         }
-        if (!ok) T(if (known) "Pick a type to approve." else "Pick a category and its type to approve.", 12, 400, L2.t2)
+        if (!ok) T(if (known) "Pick a subcategory to approve." else "Pick a category and subcategory to approve.", 12, 400, L2.t2)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.weight(1f).height(44.dp).clip(CircleShape).background(Color.White).clickable(onClick = onNo), contentAlignment = Alignment.Center) { T("Not a spend", 15, 600, L2.ink) }
             Box(Modifier.weight(1f).height(44.dp).clip(CircleShape).background(if (ok) L2.ink else Color(0xFFE6E9EE)).clickable(enabled = ok, onClick = onApprove), contentAlignment = Alignment.Center) { T("Approve", 15, 600, if (ok) Color.White else L2.t4) }
@@ -159,7 +159,7 @@ private fun OpenCard(t: TransactionEntity, vm: KharchaViewModel, onOpen: () -> U
 }
 
 /**
- * The one category sheet (5.6, 5.10e, 6.2d): 8 tiles in their colours with the picked one ringed in ink,
+ * The one category sheet (5.6, 5.10e, 6.2d): tiles in their colours with the picked one ringed in ink,
  * its types on a panel in the category tint, "Doesn't fit?" with Other and Transfer, and a button that
  * names exactly what will be saved.
  */
@@ -169,7 +169,8 @@ fun CategorySheet(t: TransactionEntity, onClose: () -> Unit, verb: String = "Use
     var sub by remember(t.id) { mutableStateOf(t.subcategoryKey) }
     var other by remember(t.id) { mutableStateOf(t.isCredit) }
     val spend = Catalog.expense()
-    val cats = if (other) Catalog.income() + spend.drop(8) else spend.take(8)
+    // Every spend category, the ones the user made included: they used to hide behind "Other" after the first 8 (F1b).
+    val cats = if (other) Catalog.income() else spend
     val done = cat != null && (sub != null || Catalog.subs(cat!!).isEmpty())
     KSheet(onClose) { CanvasSized { Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
@@ -186,7 +187,7 @@ fun CategorySheet(t: TransactionEntity, onClose: () -> Unit, verb: String = "Use
                 MiniChip("Transfer between my accounts", cat == "transfers") { cat = "transfers"; sub = "transfers.own_account" }
             }
         }
-        L2Button(if (done) "$verb " + Catalog.label(cat!!, sub) else "Pick a category and its type", enabled = done) { if (done) onSave(cat!!, sub) }
+        L2Button(if (done) "$verb " + Catalog.label(cat!!, sub) else if (cat != null) "Pick a subcategory" else "Pick a category", enabled = done) { if (done) onSave(cat!!, sub) }
     } } }
 }
 
@@ -214,7 +215,7 @@ fun CatPicker(cats: List<app.expenseslog.data.CategoryEntity>, cat: String?, sub
             }
         }
         if (cat != null && cats.any { it.key == cat } && Catalog.subs(cat).isNotEmpty()) Column(Modifier.padding(top = 6.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(lerp(catSoft(cat), Color.White, .1f)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            T(Catalog.categoryName(cat) + " › pick a type", 13, 600, catText(cat))
+            T(Catalog.categoryName(cat) + " › pick a subcategory", 13, 600, catText(cat))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Catalog.subs(cat).forEach { s ->
                     val on = s.key == sub

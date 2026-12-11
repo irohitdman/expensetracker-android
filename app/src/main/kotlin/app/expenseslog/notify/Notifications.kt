@@ -125,7 +125,7 @@ object Notifications {
             .setWhen(System.currentTimeMillis()).setShowWhen(true)
         if (known) {
             // 5.1: Change and Not a spend first, Approve last (the ink button on the board).
-            b.addAction(action(if (txn.subcategoryKey == null) "Pick a type" else "Change", change))
+            b.addAction(action(if (txn.subcategoryKey == null) "Pick a subcategory" else "Change", change))
             b.addAction(action("Not a spend", broadcast(context, id * 10 + 2, ACTION_NOT_SPEND, txn.id)))
             if (txn.subcategoryKey != null) b.addAction(action("Approve", broadcast(context, id * 10 + 1, ACTION_APPROVE, txn.id)))
         } else {

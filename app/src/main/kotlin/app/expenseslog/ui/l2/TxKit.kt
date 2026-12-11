@@ -10,6 +10,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -124,31 +126,44 @@ fun L2Switch(on: Boolean, onChange: (Boolean) -> Unit) {
     }
 }
 
-/** "Always use this for Zomato" with a one-line reason and a switch. */
+/** F3: the bank SMS stays behind "View SMS" until asked for; it opens and closes in 250 ms. */
 @Composable
-fun AlwaysRow(name: String, sub: String, on: Boolean, onChange: (Boolean) -> Unit) {
-    Box(Modifier.fillMaxWidth().height(1.dp).background(L2.line))
-    Row(Modifier.fillMaxWidth().clickable { onChange(!on) }.padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) { T("Always use this for $name", 15, 600, L2.ink, maxLines = 1); T(sub, 13, 400, L2.t3, lh = 1.4f) }
-        L2Switch(on, onChange)
+fun SmsRow(from: String, body: @Composable () -> Unit) {
+    var open by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { open = !open }.semantics { contentDescription = if (open) "Hide the SMS" else "View SMS from $from" }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            if (open) T("Original SMS · $from", 13, 600, L2.t2, maxLines = 1, modifier = Modifier.weight(1f))
+            else {
+                Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(L2.grey), contentAlignment = Alignment.Center) { Icon(L2I.msg, null, tint = L2.ink, modifier = Modifier.size(19.dp)) }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) { T("Read from", 13, 400, L2.t3); T("$from SMS", 15, 600, L2.ink, maxLines = 1) }
+            }
+            T(if (open) "Hide" else "View SMS", 14, 600, L2.ink)
+            Icon(L2I.chevDown, null, tint = L2.ink, modifier = Modifier.size(15.dp).then(if (open) Modifier.graphicsLayer { rotationZ = 180f } else Modifier))
+        }
+        val spec = androidx.compose.animation.core.tween<androidx.compose.ui.unit.IntSize>(250, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+        androidx.compose.animation.AnimatedVisibility(open, enter = androidx.compose.animation.expandVertically(spec), exit = androidx.compose.animation.shrinkVertically(spec)) {
+            Column(Modifier.padding(top = 6.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(L2.grey).padding(horizontal = 16.dp, vertical = 14.dp)) { body() }
+        }
     }
 }
 
-/** The original SMS, in a grey card. */
-@Composable
-fun SmsCard(from: String, body: @Composable () -> Unit) =
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(L2.grey).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { T("Original SMS · $from", 13, 600, L2.t2); body() }
-
 /** Hint line and the bottom buttons: one ink button, or grey + ink side by side. */
 @Composable
-fun TxFooter(hint: String?, secondary: String?, primary: String, enabled: Boolean, onSecondary: () -> Unit = {}, onPrimary: () -> Unit) {
-    Column(Modifier.fillMaxWidth().background(Color.White).navigationBarsPadding().padding(start = 22.dp, end = 22.dp, top = 10.dp, bottom = 22.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (hint != null) T(hint, 13, 400, L2.t2, align = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+fun TxFooter(hint: String?, secondary: String?, primary: String, enabled: Boolean, onSecondary: () -> Unit = {}, hintLink: String? = null, onHintLink: () -> Unit = {}, onPrimary: () -> Unit) {
+    Column(Modifier.fillMaxWidth().background(Color.White)) {
+    Box(Modifier.fillMaxWidth().height(1.dp).background(L2.line))
+    Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 22.dp, end = 22.dp, top = 10.dp, bottom = 22.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (hint != null) androidx.compose.material3.Text(androidx.compose.ui.text.buildAnnotatedString {
+            append(hint)
+            if (hintLink != null) { append(" "); pushStyle(androidx.compose.ui.text.SpanStyle(color = L2.ink, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline)); append(hintLink); pop() }
+        }, Modifier.fillMaxWidth().then(if (hintLink != null) Modifier.clickable(onClick = onHintLink) else Modifier), color = L2.t2, textAlign = TextAlign.Center,
+            style = androidx.compose.ui.text.TextStyle(fontFamily = app.expenseslog.ui.theme.Geist, fontSize = androidx.compose.ui.unit.TextUnit(13f, androidx.compose.ui.unit.TextUnitType.Sp), lineHeight = androidx.compose.ui.unit.TextUnit(18.5f, androidx.compose.ui.unit.TextUnitType.Sp)))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (secondary != null) L2Button(secondary, L2Btn.GREY, modifier = Modifier.weight(1f), onClick = onSecondary)
-            Box(Modifier.weight(1f).height(56.dp).clip(CircleShape).background(if (enabled) L2.ink else Color(0xFFE6E9EE)).clickable(enabled = enabled, onClick = onPrimary), contentAlignment = Alignment.Center) {
-                T(primary, 16, 600, if (enabled) Color.White else L2.t4)
+            Box(Modifier.weight(1f).height(56.dp).clip(CircleShape).background(if (enabled) L2.ink else L2.grey).clickable(enabled = enabled, onClick = onPrimary), contentAlignment = Alignment.Center) {
+                T(primary, 16, 600, if (enabled) Color.White else Color(0xFFA3A9B4))
             }
         }
+    }
     }
 }

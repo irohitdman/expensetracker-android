@@ -58,7 +58,7 @@ import app.expenseslog.ui.theme.KShape
 import app.expenseslog.ui.theme.KType
 
 /** Icon names stored on categories, as the app draws them. Also the choices in "New category". */
-val IconChoices = listOf("pets", "receipt", "gift", "plane", "sparkle", "tag", "card", "phone")
+val IconChoices = listOf("pets", "receipt", "gift", "plane", "sparkle", "tag", "card", "phone", "home", "health", "shopping", "fun")
 
 fun iconVector(name: String): ImageVector = when (name) {
     "food" -> L.Restaurant
@@ -301,11 +301,13 @@ const val ScreenSlideMs = 400
 
 /** Short messages shown by [ToastHost]: they slide up from the bottom and back down. */
 object AppToast {
-    class Item(val text: String, val long: Boolean, val onUndo: (() -> Unit)? = null, val millis: Long = 4000)
+    class Item(val text: String, val long: Boolean, val onUndo: (() -> Unit)? = null, val millis: Long = 4000, val action: String = "Undo")
     val current = kotlinx.coroutines.flow.MutableStateFlow<Item?>(null)
     fun show(text: String, long: Boolean = false) { current.value = Item(text, long) }
     /** A7: every toast stays 4 s; Undo is there for as long as the toast is. */
     fun showUndo(text: String, millis: Long = 4000, onUndo: () -> Unit) { current.value = Item(text, true, onUndo, millis) }
+    /** F4: a toast that asks something, with its own action word. */
+    fun showAction(text: String, action: String, millis: Long = 6000, onAction: () -> Unit) { current.value = Item(text, true, onAction, millis, action) }
     fun dismiss() { current.value = null }
 }
 
@@ -314,10 +316,12 @@ fun ToastHost(modifier: Modifier = Modifier) {
     val item by AppToast.current.collectAsState()
     var text by remember { mutableStateOf("") }
     var undo by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var action by remember { mutableStateOf("Undo") }
     LaunchedEffect(item) {
         val shown = item ?: return@LaunchedEffect
         text = shown.text
         undo = shown.onUndo
+        action = shown.action
         kotlinx.coroutines.delay(shown.millis)
         AppToast.current.compareAndSet(shown, null)
     }
@@ -333,14 +337,14 @@ fun ToastHost(modifier: Modifier = Modifier) {
         // B14: one compact pill for every toast, sized to its content and centred, 12 dp above the nav.
         val u = undo
         val shape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp)
-        Row(Modifier.widthIn(max = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp - 48.dp).height(44.dp)
+        Row(Modifier.widthIn(max = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp - 48.dp).defaultMinSize(minHeight = 44.dp)
                 .shadow(8.dp, shape, ambientColor = Color(0x2614171C), spotColor = Color(0x2614171C))
                 .clip(shape).background(Color(0xEB14171C)).padding(start = 18.dp, end = if (u != null) 4.dp else 18.dp)
                 .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically) {
             Text(text, style = androidx.compose.ui.text.TextStyle(fontFamily = app.expenseslog.ui.theme.Geist, fontSize = androidx.compose.ui.unit.TextUnit(14f, androidx.compose.ui.unit.TextUnitType.Sp), fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),
-                color = Color.White, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                color = Color.White, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).padding(vertical = 6.dp))
             if (u != null) Box(Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).clip(KShape.pill).clickable { AppToast.dismiss(); u() }.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-                Text("Undo", style = androidx.compose.ui.text.TextStyle(fontFamily = app.expenseslog.ui.theme.Geist, fontSize = androidx.compose.ui.unit.TextUnit(14f, androidx.compose.ui.unit.TextUnitType.Sp), fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = Color.White.copy(alpha = .8f))
+                Text(action, maxLines = 1, style = androidx.compose.ui.text.TextStyle(fontFamily = app.expenseslog.ui.theme.Geist, fontSize = androidx.compose.ui.unit.TextUnit(14f, androidx.compose.ui.unit.TextUnitType.Sp), fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = Color.White.copy(alpha = .8f))
             }
         }
     }
@@ -387,9 +391,22 @@ private fun HostedSheet(e: SheetEntry, onGone: () -> Unit) {
         properties = androidx.compose.material3.ModalBottomSheetProperties(shouldDismissOnBackPress = false),
     ) {
         androidx.activity.compose.BackHandler { if (e.closing) onGone() else e.onDismiss() }
-        androidx.compose.runtime.CompositionLocalProvider(e.locals) {
+        // F1a: the screen's locals are the main window's. The ones tied to a window must be this sheet's own,
+        // or a focused field here thinks its window has no focus and Compose never draws the caret.
+        val window = androidx.compose.ui.platform.LocalWindowInfo.current
+        val view = androidx.compose.ui.platform.LocalView.current
+        val focus = androidx.compose.ui.platform.LocalFocusManager.current
+        val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+        val toolbar = androidx.compose.ui.platform.LocalTextToolbar.current
+        androidx.compose.runtime.CompositionLocalProvider(e.locals) { androidx.compose.runtime.CompositionLocalProvider(
+            androidx.compose.ui.platform.LocalWindowInfo provides window,
+            androidx.compose.ui.platform.LocalView provides view,
+            androidx.compose.ui.platform.LocalFocusManager provides focus,
+            androidx.compose.ui.platform.LocalSoftwareKeyboardController provides keyboard,
+            androidx.compose.ui.platform.LocalTextToolbar provides toolbar,
+        ) {
             Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 22.dp).padding(bottom = 16.dp), content = e.content)
-        }
+        } }
     }
 }
 

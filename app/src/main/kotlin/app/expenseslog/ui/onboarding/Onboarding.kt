@@ -80,8 +80,8 @@ data class ImportState(val found: Int, val fraction: Float, val upTo: String?, v
 
 /** L2 PIN pad (1.3, 1.3c), also used to choose a PIN. Keys are the grey circles of the Home header buttons. */
 @Composable
-fun PinPad(title: String, subtitle: String, error: String?, onPin: (String) -> Unit, onFingerprint: (() -> Unit)? = null, onForgot: (() -> Unit)? = null, waitLine: String? = null, fails: Int = 0, mark: Boolean = true,
-           shake: Int = 0, leaving: Float = 0f, hold: Boolean = false) {
+fun PinPad(title: String, subtitle: String?, error: String?, onPin: (String) -> Unit, onFingerprint: (() -> Unit)? = null, onForgot: (() -> Unit)? = null, waitLine: String? = null, fails: Int = 0, mark: Boolean = true,
+           shake: Int = 0, leaving: Float = 0f, hold: Boolean = false, header: (@Composable () -> Unit)? = null) {
     var pin by remember { mutableStateOf("") }
     val waiting = waitLine != null
     val X = app.expenseslog.ui.l2.L2
@@ -99,13 +99,14 @@ fun PinPad(title: String, subtitle: String, error: String?, onPin: (String) -> U
     }
     var busy by remember { mutableStateOf(false) }
     val shakeNow by androidx.compose.runtime.rememberUpdatedState(shake)
-    app.expenseslog.ui.canvas.CanvasSized { Column(Modifier.fillMaxSize().background(Color.White).statusBarsPadding().navigationBarsPadding().padding(start = 30.dp, end = 30.dp, top = 30.dp, bottom = 34.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    app.expenseslog.ui.canvas.CanvasSized { Column(Modifier.fillMaxSize().background(Color.White).statusBarsPadding().navigationBarsPadding().padding(start = 34.dp, end = 34.dp, top = if (header == null) 60.dp else 14.dp, bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (header != null) { header(); VGap(48.dp) }
         // A10: on unlock the ring lifts away while the rest slides down.
         if (mark) app.expenseslog.ui.l2.KharchaMark(48.dp, modifier = Modifier.graphicsLayer { translationY = -60.dp.toPx() * leaving; alpha = 1f - leaving })
         Column(Modifier.weight(1f).graphicsLayer { translationY = 240.dp.toPx() * leaving * leaving; alpha = 1f - leaving }, horizontalAlignment = Alignment.CenterHorizontally) {
         VGap(18.dp)
-        app.expenseslog.ui.canvas.T(title, 26, 600, X.ink, ls = -0.03f)
-        VGap(12.dp)
+        app.expenseslog.ui.canvas.T(title, 22, 600, X.ink, ls = -0.02f)
+        VGap(10.dp)
         if (waiting) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp).clip(RoundedCornerShape(24.dp)).background(X.over.bg).padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(Modifier.size(40.dp).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) { Icon(L.Clock, null, tint = X.over.fg, modifier = Modifier.size(19.dp)) }
@@ -115,20 +116,24 @@ fun PinPad(title: String, subtitle: String, error: String?, onPin: (String) -> U
                         style = KType.body.copy(fontSize = 13.sp, lineHeight = 18.sp), color = X.over.t2)
                 }
             }
-        } else app.expenseslog.ui.canvas.T(error ?: subtitle, 14, if (error != null) 600 else 400, if (error != null) X.over.fg else X.t2, align = androidx.compose.ui.text.style.TextAlign.Center)
-        VGap(30.dp)
+        } else if (error != null || subtitle != null) app.expenseslog.ui.canvas.T(error ?: subtitle!!, 14, if (error != null) 500 else 400, if (error != null) X.over.fg else X.t2, align = androidx.compose.ui.text.style.TextAlign.Center)
+        VGap(18.dp)
         Row(Modifier.graphicsLayer { translationX = dx.value.dp.toPx() }.semantics { contentDescription = "${pin.length} of 4 digits entered" }, horizontalArrangement = Arrangement.spacedBy(18.dp)) { repeat(4) { i -> val on = (i < pin.length || hold) && !waiting
             val fill by androidx.compose.animation.animateColorAsState(if (on) X.ink else Color.Transparent, androidx.compose.animation.core.tween(if (calm) 0 else 90), label = "dot")
-            Box(Modifier.size(16.dp).clip(CircleShape).background(fill).border(2.dp, if (on) X.ink else X.dotOff, CircleShape)) } }
+            Box(Modifier.size(14.dp).clip(CircleShape).background(fill).border(2.dp, if (on) X.ink else if (error != null) X.over.fg else Color(0xFFB4BAC4), CircleShape)) } }
+        if (onForgot != null) { VGap(8.dp); app.expenseslog.ui.canvas.T("Forgot PIN?", 14, 500, X.t2, modifier = Modifier.clip(CircleShape).clickable(onClick = onForgot).padding(horizontal = 14.dp, vertical = 13.dp)) }
         Spacer(Modifier.weight(1f))
-        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        // F5: the fingerprint sits right above the keypad.
+        if (onFingerprint != null) { Row(Modifier.height(44.dp).clip(CircleShape).background(X.grey).clickable(onClick = onFingerprint).padding(start = 14.dp, end = 18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(L.Fingerprint, null, tint = X.ink, modifier = Modifier.size(18.dp)); app.expenseslog.ui.canvas.T("Use fingerprint", 15, 600, X.ink) }; VGap(18.dp) }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf("", "0", "⌫")).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) { row.forEach { k ->
+                Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) { row.forEach { k ->
                     val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                     val pressed by src.collectIsPressedAsState()
-                    val keyBg by androidx.compose.animation.animateColorAsState(when { k.isEmpty() -> Color.Transparent; pressed -> if (k == "⌫") X.grey else Color(0xFFDCDFE4); k == "⌫" -> Color.Transparent; else -> X.grey },
+                    val keyBg by androidx.compose.animation.animateColorAsState(when { k.isEmpty() -> Color.Transparent; pressed -> X.grey; else -> Color.Transparent },
                         androidx.compose.animation.core.tween(80), label = "key")
-                    Box(Modifier.weight(1f).height(66.dp).graphicsLayer { alpha = if (waiting) .38f else 1f }.clip(CircleShape)
+                    Box(Modifier.weight(1f).height(64.dp).graphicsLayer { alpha = if (waiting) .38f else 1f }.clip(CircleShape)
                     .background(keyBg).clickable(interactionSource = src, indication = null, enabled = k.isNotEmpty() && !waiting && !busy && !hold) {
                     app.expenseslog.ui.l2.Haptics.key(view)
                     when (k) { "⌫" -> pin = pin.dropLast(1); else -> if (pin.length < 4) { pin += k; if (pin.length == 4) {
@@ -137,15 +142,9 @@ fun PinPad(title: String, subtitle: String, error: String?, onPin: (String) -> U
                         scope.launch { if (!calm) kotlinx.coroutines.delay(110); val before = shakeNow; onPin(p); kotlinx.coroutines.delay(48); if (shakeNow == before) pin = ""; busy = false }
                     } } }
                 }, contentAlignment = Alignment.Center) {
-                    if (k == "⌫") Icon(L.Backspace, "Delete", tint = X.ink, modifier = Modifier.size(24.dp)) else if (k.isNotEmpty()) app.expenseslog.ui.canvas.T(k, 26, 500, X.ink)
+                    if (k == "⌫") Icon(L.Backspace, "Delete", tint = X.ink, modifier = Modifier.size(24.dp)) else if (k.isNotEmpty()) app.expenseslog.ui.canvas.T(k, 28, 500, X.ink)
                 } } }
             }
-        }
-        VGap(18.dp)
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            if (onFingerprint != null) Row(Modifier.height(44.dp).clip(CircleShape).background(X.grey).clickable(onClick = onFingerprint).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(L.Fingerprint, null, tint = X.ink, modifier = Modifier.size(18.dp)); app.expenseslog.ui.canvas.T("Use fingerprint", 14, 600, X.ink) } else Spacer(Modifier.width(1.dp))
-            if (onForgot != null) app.expenseslog.ui.canvas.T("Forgot PIN?", 14, 600, X.t2, modifier = Modifier.clip(CircleShape).clickable(onClick = onForgot).padding(horizontal = 6.dp, vertical = 12.dp))
         }
         }
     } }

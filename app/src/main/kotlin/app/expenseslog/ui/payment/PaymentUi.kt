@@ -386,7 +386,7 @@ private fun AccountEditScreen(vm: KharchaViewModel, i: InstrumentEntity, onClose
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { T("•••• " + i.last4, 14, 500, C.white); T(Money.whole(month) + " this month", 13, 400, Color(0xFFCFC8C0)) }
             }
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(C.white).padding(horizontal = 16.dp, vertical = 2.dp)) {
-                Line("Name") { BasicTextField(name, { name = it }, singleLine = true, textStyle = androidx.compose.ui.text.TextStyle(fontFamily = app.expenseslog.ui.theme.Geist, fontSize = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight(600), color = C.ink, textAlign = androidx.compose.ui.text.style.TextAlign.End), modifier = Modifier.width(200.dp)) }
+                Line("Name") { BasicTextField(name, { name = it }, singleLine = true, cursorBrush = androidx.compose.ui.graphics.SolidColor(app.expenseslog.ui.l2.L2.orange), textStyle = androidx.compose.ui.text.TextStyle(fontFamily = app.expenseslog.ui.theme.Geist, fontSize = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight(600), color = C.ink, textAlign = androidx.compose.ui.text.style.TextAlign.End), modifier = Modifier.width(200.dp)) }
                 Line("Mode") { T(if (card) "Card" else "Bank", 15, 600) }
                 if (card) Line("Type") { Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { listOf("CREDIT_CARD" to "Credit", "DEBIT_CARD" to "Debit").forEach { (v, l) -> val on = type == v
                     Box(Modifier.height(32.dp).clip(CircleShape).background(if (on) C.ink else C.line2).clickable { type = v }.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) { T(l, 13, 500, if (on) C.white else C.ink) } } } }
@@ -412,7 +412,7 @@ private fun NewModeScreen(vm: KharchaViewModel, onClose: () -> Unit) = app.expen
         Row(Modifier.fillMaxWidth().height(60.dp).clip(RoundedCornerShape(20.dp)).background(C.white).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             app.expenseslog.ui.canvas.T("Name", 15, 400, Color(0xFF5A6271))
             Box(Modifier.width(220.dp), contentAlignment = Alignment.CenterEnd) { if (name.isEmpty()) app.expenseslog.ui.canvas.T("Meal card", 15, 400, Color(0xFF8E95A2))
-                BasicTextField(name, { name = it }, singleLine = true, textStyle = androidx.compose.ui.text.TextStyle(fontFamily = app.expenseslog.ui.theme.Geist, fontSize = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight(600), color = C.ink, textAlign = androidx.compose.ui.text.style.TextAlign.End), modifier = Modifier.fillMaxWidth()) }
+                BasicTextField(name, { name = it }, singleLine = true, cursorBrush = androidx.compose.ui.graphics.SolidColor(app.expenseslog.ui.l2.L2.orange), textStyle = androidx.compose.ui.text.TextStyle(fontFamily = app.expenseslog.ui.theme.Geist, fontSize = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight(600), color = C.ink, textAlign = androidx.compose.ui.text.style.TextAlign.End), modifier = Modifier.fillMaxWidth()) }
         }
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(C.white).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             app.expenseslog.ui.canvas.T("Icon", 13, 600, Color(0xFF5A6271))

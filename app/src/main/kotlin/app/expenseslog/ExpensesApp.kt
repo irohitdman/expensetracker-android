@@ -35,6 +35,7 @@ class ExpensesApp : Application() {
         // Category names and colours for every screen and notification.
         appScope.launch {
             repository.seedCategoriesIfEmpty()
+            repository.renameRefundOnce()
             database.categories().observeAll().collect { Catalog.all = it }
         }
         // The user's own payment modes, for labels in notifications and lists.

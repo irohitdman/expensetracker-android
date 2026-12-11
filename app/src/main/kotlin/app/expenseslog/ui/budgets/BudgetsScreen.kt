@@ -64,6 +64,9 @@ import java.time.YearMonth
 import java.time.format.TextStyle as JText
 import java.util.Locale
 
+/** Home's + Budget (F6): Budgets opens with its set-a-budget sheet up. */
+object BudgetRequest { var setOverall = false }
+
 private val T635 = Color(0xFF5A6271)
 private fun full(ym: YearMonth) = ym.month.getDisplayName(JText.FULL, Locale.ENGLISH)
 private fun short(ym: YearMonth) = ym.month.getDisplayName(JText.SHORT, Locale.ENGLISH)
@@ -101,7 +104,8 @@ fun BudgetsScreen(vm: KharchaViewModel, txns: List<TransactionEntity>, budgets: 
     val spent = remember(txns, ym) { Budgets.spentByCategory(txns, ym) }
     val without = if (past || next) emptyList() else Catalog.expense().filter { c -> byCat.none { it.key == c.key } }
     val nowStat = remember(budgets, txns, now, order) { Budgets.statuses(budgets, txns, now, order) }
-    var editing by remember { mutableStateOf<String?>(null) }
+    var editing by remember { mutableStateOf(if (BudgetRequest.setOverall) BudgetEntity.OVERALL else null as String?) }
+    LaunchedEffect(Unit) { BudgetRequest.setOverall = false }
     var forecast by remember { mutableStateOf(false) }
     val len = ym.lengthOfMonth()
     val left = if (ym == now) len - today.dayOfMonth + 1 else 0

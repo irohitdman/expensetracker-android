@@ -30,6 +30,7 @@ import app.expenseslog.ui.Catalog
 import app.expenseslog.ui.KharchaViewModel
 import app.expenseslog.ui.canvas.CanvasSized
 import app.expenseslog.ui.canvas.T
+import app.expenseslog.ui.kit.AppToast
 import app.expenseslog.ui.kit.IconChoices
 import app.expenseslog.ui.kit.KSheet
 import app.expenseslog.ui.kit.L
@@ -71,28 +72,28 @@ private fun Divider() = Box(Modifier.fillMaxWidth().height(1.dp).background(L2.l
 @Composable
 fun CategoriesScreen(vm: KharchaViewModel, onBack: () -> Unit, onOpen: (String) -> Unit) = CanvasSized {
     var creating by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<String?>(null) }
+    var flash by remember { mutableStateOf<String?>(null) } // the row just added or saved, tinted for a moment
+    LaunchedEffect(flash) { if (flash != null) { kotlinx.coroutines.delay(1600); flash = null } }
     val cats = Catalog.expense(includeHidden = true)
     val shown = cats.filter { !it.hidden }
     val hidden = cats.filter { it.hidden } + Catalog.system(includeHidden = true).filter { it.key == "uncategorized" }
     val subCount = shown.sumOf { Catalog.subs(it.key).size }
-    Column(Modifier.fillMaxSize().background(Color.White).verticalScroll(rememberScrollState()).statusBarsPadding().navigationBarsPadding().padding(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 40.dp)) {
-        L2Header("Categories", "${shown.size} categories · $subCount subcategories", close = false, onBack = onBack) {
-            Row(Modifier.height(44.dp).clip(CircleShape).background(L2.grey).clickable { creating = true }.padding(start = 12.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(L2I.plus, null, tint = L2.ink, modifier = Modifier.size(16.dp)); T("New", 15, 600, L2.ink)
-            }
-        }
+    Column(Modifier.fillMaxSize().background(Color.White)) {
+    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).statusBarsPadding().padding(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 24.dp)) {
+        L2Header("Categories", "${shown.size} categories · $subCount subcategories", close = false, onBack = onBack)
         Spacer(Modifier.height(16.dp))
-        T("Drag to reorder. Tap one to rename it or hide it: hidden ones stay on old spends but aren’t offered for new ones.", 14, 400, L2.t2, lh = 1.5f)
+        T("Drag to reorder. Tap one to change its name, icon or subcategories, or to hide it: hidden ones stay on old spends but aren’t offered for new ones.", 14, 400, L2.t2, lh = 1.5f)
         Spacer(Modifier.height(12.dp))
         ReorderColumn(shown, { it.key }, onReorder = { vm.reorder(it) }) { c, lifted, grip, long ->
-            CatRow(c, lifted, grip, long, onClick = { onOpen(c.key) })
+            CatRow(c, lifted, c.name == flash, grip, long, onClick = { editing = c.key })
         }
         if (hidden.isNotEmpty()) {
             Spacer(Modifier.height(24.dp))
             T("Hidden", 13, 600, L2.t2)
             Spacer(Modifier.height(6.dp))
             hidden.forEach { c ->
-                Row(Modifier.fillMaxWidth().clickable(enabled = c.key != "uncategorized") { onOpen(c.key) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(Modifier.fillMaxWidth().clickable(enabled = c.key != "uncategorized") { editing = c.key }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Box(Modifier.graphicsLayer { alpha = .5f }.size(40.dp).clip(RoundedCornerShape(12.dp)).background(if (c.key == "uncategorized") L2.grey else catSoft(c.key)), contentAlignment = Alignment.Center) {
                         Icon(iconVector(Catalog.icon(c.key)), null, tint = catColor(c.key), modifier = Modifier.size(18.dp))
                     }
@@ -104,12 +105,24 @@ fun CategoriesScreen(vm: KharchaViewModel, onBack: () -> Unit, onOpen: (String) 
             }
         }
     }
-    if (creating) NewCategorySheet(onClose = { creating = false }) { name, icon, color, subs -> vm.createCategory(name, icon, color, subs); creating = false }
+    Column(Modifier.fillMaxWidth().background(Color.White).navigationBarsPadding().padding(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 22.dp)) { L2Button("New category") { creating = true } }
+    }
+    if (creating) NewCategorySheet(onClose = { creating = false }) { name, icon, color, subs ->
+        vm.createCategory(name, icon, color, subs); creating = false; flash = name
+        AppToast.show("Added $name. You can pick it when you add a spend.")
+    }
+    editing?.let { k -> Catalog.get(k)?.let { c ->
+        CategoryForm(c, { editing = null }, onSave = { name, icon, color, new, gone -> vm.editCategory(k, name, icon, color, new, gone); editing = null; flash = name; AppToast.show("Saved $name") },
+            onHide = {
+                editing = null; vm.setHidden(k, !c.hidden)
+                if (c.hidden) AppToast.show("${c.name} is back") else AppToast.showUndo("${c.name} is hidden. Past spends keep it.") { vm.setHidden(k, false) }
+            }, onSubs = { editing = null; onOpen(k) })
+    } }
 }
 
 @Composable
-private fun CatRow(c: CategoryEntity, lifted: Boolean, grip: Modifier, long: Modifier, onClick: () -> Unit) {
-    val bg by animateColorAsState(if (lifted) Color.White else Color.White, tween(100), label = "lift")
+private fun CatRow(c: CategoryEntity, lifted: Boolean, flash: Boolean, grip: Modifier, long: Modifier, onClick: () -> Unit) {
+    val bg by animateColorAsState(if (flash) Color(0xFFFFF1E8) else Color.White, tween(if (flash) 100 else 600), label = "lift")
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(if (lifted) 16.dp else 0.dp)).background(bg).then(long).clickable(onClick = onClick)) {
         Row(Modifier.fillMaxWidth().padding(vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
             Grip(grip)
@@ -191,63 +204,84 @@ private fun NameSheet(title: String, sub: String?, initial: String, action: Stri
     } } }
 }
 
-/** 10.5 New category: name, icon, colour, at least one subcategory; the button names what it makes. */
+/** 10.5 New category, from Settings and from onboarding. */
+@Composable
+fun NewCategorySheet(onClose: () -> Unit, onCreate: (String, String, Long, List<String>) -> Unit) =
+    CategoryForm(null, onClose, onSave = { name, icon, color, subs, _ -> onCreate(name, icon, color, subs) })
+
+/**
+ * The one category form (P4), for New and Edit: a live preview, the name, an icon, a colour and the
+ * subcategories. Only the name is needed. Taking a subcategory off an existing category hides it, so past
+ * spends keep it. The button stays in view above the keyboard.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun NewCategorySheet(onClose: () -> Unit, onCreate: (String, String, Long, List<String>) -> Unit) {
-    var name by remember { mutableStateOf("") }
-    var icon by remember { mutableStateOf(IconChoices.first()) }
-    var color by remember { mutableStateOf(CategoryColors.palette[2]) }
-    val subs = remember { mutableStateListOf<String>() }
+fun CategoryForm(cat: CategoryEntity?, onClose: () -> Unit, onSave: (name: String, icon: String, color: Long, newSubs: List<String>, goneSubs: List<String>) -> Unit, onHide: (() -> Unit)? = null, onSubs: (() -> Unit)? = null) {
+    class Sub(val key: String?, val name: String)
+    var name by remember { mutableStateOf(cat?.name ?: "") }
+    val icons = remember { if (cat != null && cat.icon !in IconChoices) (listOf(cat.icon) + IconChoices).take(12) else IconChoices }
+    var icon by remember { mutableStateOf(cat?.icon ?: icons.first()) }
+    val stored = cat?.let { CategoryColors.display(it.color) }
+    val colours = remember { CategoryColors.palette.let { if (stored != null && stored !in it) listOf(stored) + it.dropLast(1) else it } }
+    var color by remember { mutableStateOf(stored ?: colours[0]) }
+    val subs = remember { mutableStateListOf<Sub>().apply { cat?.let { c -> addAll(Catalog.subs(c.key).map { Sub(it.key, it.name) }) } } }
+    val gone = remember { mutableStateListOf<String>() }
     var subInput by remember { mutableStateOf("") }
     var addingSub by remember { mutableStateOf(false) }
-    var tried by remember { mutableStateOf(false) }
-    val taken = name.isNotBlank() && Catalog.all.any { it.parentKey == null && it.name.equals(name.trim(), true) }
-    val nameErr = when { taken -> "There’s already a category called ${name.trim()}."; tried && name.isBlank() -> "Give it a name."; else -> null }
-    val tint = Color(CategoryColors.tint(color) ?: 0xFFF1F2F4)
-    fun commitSub() { subInput.trim().takeIf { it.isNotBlank() && subs.none { s -> s.equals(it, true) } }?.let { subs.add(it) }; subInput = "" }
-    val ok = name.isNotBlank() && !taken && (subs.isNotEmpty() || subInput.isNotBlank())
-    KSheet(onClose) { CanvasSized { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        L2SheetHead("New category", null, onClose)
-        Spacer(Modifier.height(4.dp))
-        L2Field(name, { name = it.take(24) }, "e.g. Pets", error = nameErr, fieldLabel = "Category name", label = "Category name") // E6 tone
-        Spacer(Modifier.height(4.dp))
-        T("Icon", 13, 400, L2.t3)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            IconChoices.take(6).forEach { ic ->
-                val on = ic == icon
-                Box(Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(14.dp)).background(if (on) tint else L2.grey)
-                    .then(if (on) Modifier.border(2.dp, L2.ink, RoundedCornerShape(14.dp)) else Modifier).clickable { icon = ic }, contentAlignment = Alignment.Center) {
-                    Icon(iconVector(ic), null, tint = if (on) Color(CategoryColors.text(color)) else L2.ink, modifier = Modifier.size(20.dp))
+    val taken = name.isNotBlank() && Catalog.all.any { it.parentKey == null && it.key != cat?.key && it.name.equals(name.trim(), true) }
+    val tint = Color(CategoryColors.tint(color) ?: 0xFFF1F2F4); val fg = Color(color)
+    fun commitSub() { subInput.trim().takeIf { it.isNotBlank() && subs.none { s -> s.name.equals(it, true) } }?.let { subs.add(Sub(null, it)) }; subInput = "" }
+    val ok = name.isNotBlank() && !taken
+    val nameFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    if (cat == null) LaunchedEffect(Unit) { kotlinx.coroutines.delay(350); runCatching { nameFocus.requestFocus() } }
+    KSheet(onClose) { CanvasSized { Column(Modifier.imePadding(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        L2SheetHead(if (cat == null) "New category" else "Edit category", null, onClose)
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(L2.grey).padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.size(40.dp).clip(RoundedCornerShape(13.dp)).background(tint), contentAlignment = Alignment.Center) { Icon(iconVector(icon), null, tint = fg, modifier = Modifier.size(19.dp)) }
+                T(name.ifBlank { "Your category" }, 16, 600, if (name.isBlank()) L2.t4 else L2.ink, maxLines = 1)
+            }
+            L2Field(name, { name = it.take(24) }, "Pets, Kids, Rent…", error = if (taken) "There’s already a category called ${name.trim()}." else null, fieldLabel = "Name", label = "Name", focusRequester = nameFocus)
+            T("Icon", 13, 600, L2.t3)
+            icons.chunked(6).forEach { row -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { ic ->
+                    val on = ic == icon
+                    Box(Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(14.dp)).background(if (on) tint else L2.grey)
+                        .then(if (on) Modifier.border(2.dp, L2.ink, RoundedCornerShape(14.dp)) else Modifier).clickable { icon = ic }.semantics { contentDescription = "Icon $ic" + if (on) ", picked" else "" }, contentAlignment = Alignment.Center) {
+                        Icon(iconVector(ic), null, tint = if (on) fg else L2.t2, modifier = Modifier.size(20.dp))
+                    }
+                }
+            } }
+            T("Colour", 13, 600, L2.t3)
+            Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                colours.forEachIndexed { i, c ->
+                    val on = c == color
+                    Box(Modifier.size(38.dp).clip(CircleShape).then(if (on) Modifier.border(2.dp, L2.ink, CircleShape).padding(4.dp) else Modifier).clip(CircleShape).background(Color(c)).clickable { color = c }.semantics { contentDescription = "Colour ${i + 1}" + if (on) ", picked" else "" })
                 }
             }
-        }
-        Spacer(Modifier.height(4.dp))
-        T("Colour", 13, 400, L2.t3)
-        Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-            CategoryColors.palette.forEach { c ->
-                val on = c == color
-                Box(Modifier.size(38.dp).clip(CircleShape).then(if (on) Modifier.border(2.dp, L2.ink, CircleShape).padding(4.dp) else Modifier).clip(CircleShape).background(Color(c)).clickable { color = c })
+            Row { T("Subcategories", 13, 600, L2.t3); T(" · optional", 13, 400, L2.t3) }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                subs.forEach { s -> Row(Modifier.height(36.dp).clip(CircleShape).background(L2.grey).padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    T(s.name, 14, 500, L2.ink, maxLines = 1)
+                    Box(Modifier.size(30.dp).clip(CircleShape).clickable { subs.remove(s); s.key?.let { gone.add(it) } }.semantics { contentDescription = "Remove ${s.name}" }, contentAlignment = Alignment.Center) { Icon(L2I.close, null, tint = L2.t2, modifier = Modifier.size(12.dp)) }
+                } }
+                if (!addingSub) Row(Modifier.height(36.dp).clip(CircleShape).dashed().clickable { addingSub = true }.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(L2I.plus, null, tint = L2.t2, modifier = Modifier.size(14.dp)); T("Add", 14, 600, L2.t2)
+                }
             }
-        }
-        Spacer(Modifier.height(4.dp))
-        Row { T("Subcategories", 13, 400, L2.t3); T(" · add at least one", 13, 400, L2.t4) }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            subs.forEach { s -> Row(Modifier.height(38.dp).clip(CircleShape).background(L2.grey).clickable { subs.remove(s) }.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) { T(s, 14, 600, L2.ink) } }
-            if (!addingSub) Row(Modifier.height(38.dp).clip(CircleShape).dashed().clickable { addingSub = true }.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Icon(L2I.plus, null, tint = L2.ink, modifier = Modifier.size(14.dp)); T("Add", 14, 600, L2.ink)
+            if (addingSub) {
+                val f = remember { androidx.compose.ui.focus.FocusRequester() }
+                LaunchedEffect(Unit) { kotlinx.coroutines.delay(100); runCatching { f.requestFocus() } }
+                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    L2Field(subInput, { v -> if (v.endsWith(",")) { subInput = v.dropLast(1); commitSub() } else subInput = v.take(24) }, "Like Vet or Food", modifier = Modifier.weight(1f), fieldLabel = "New subcategory", label = "New subcategory", focusRequester = f, onDone = { commitSub() })
+                    Box(Modifier.height(52.dp).clip(RoundedCornerShape(16.dp)).background(L2.ink).clickable { commitSub() }.padding(horizontal = 18.dp), contentAlignment = Alignment.Center) { T("Add", 15, 600, Color.White) }
+                }
             }
+            if (onSubs != null) T("Reorder or rename subcategories", 14, 600, L2.ink, modifier = Modifier.clip(CircleShape).clickable(onClick = onSubs).padding(vertical = 8.dp, horizontal = 4.dp))
         }
-        if (addingSub) {
-            val f = remember { androidx.compose.ui.focus.FocusRequester() }
-            LaunchedEffect(Unit) { kotlinx.coroutines.delay(100); runCatching { f.requestFocus() } }
-            L2Field(subInput, { v -> if (v.endsWith(",")) commitSub() else subInput = v.take(24) }, "e.g. Vet", focusRequester = f,
-                onDone = { commitSub() }, onFocus = { if (!it) { commitSub(); addingSub = false } })
+        L2Button(if (cat == null) "Create" else "Save changes", enabled = ok) {
+            if (ok) { commitSub(); onSave(name.trim(), icon, color, subs.filter { it.key == null }.map { it.name }, gone.toList()) }
         }
-        Spacer(Modifier.height(8.dp))
-        L2Button(if (name.isBlank()) "Create category" else "Create ${name.trim()}", enabled = ok) {
-            tried = true
-            if (ok) onCreate(name.trim(), icon, color, subs + listOfNotNull(subInput.trim().takeIf { it.isNotBlank() }))
-        }
+        if (cat != null && onHide != null) Box(Modifier.align(Alignment.CenterHorizontally).clip(CircleShape).clickable(onClick = onHide).padding(horizontal = 12.dp, vertical = 8.dp)) { T(if (cat.hidden) "Show this category again" else "Hide this category", 15, 600, if (cat.hidden) L2.ink else Color(0xFFB42318)) }
     } } }
 }
