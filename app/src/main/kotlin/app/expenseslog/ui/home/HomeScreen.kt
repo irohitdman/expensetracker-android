@@ -3,6 +3,7 @@ package app.expenseslog.ui.home
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -20,10 +21,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -49,6 +58,7 @@ import app.expenseslog.ui.kit.iconVector
 import app.expenseslog.ui.l2.L2
 import app.expenseslog.ui.l2.L2I
 import app.expenseslog.ui.l2.L2RoundButton
+import app.expenseslog.ui.l2.searchShared
 import app.expenseslog.ui.l2.animationsOff
 import app.expenseslog.ui.theme.Geist
 import app.expenseslog.ui.theme.TNUM
@@ -59,21 +69,19 @@ import java.time.format.TextStyle as JTextStyle
 import java.util.Locale
 
 private val longDate = DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.ENGLISH)
-private val shortDay = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)
 private val dayHead = DateTimeFormatter.ofPattern("EEEE, d MMM", Locale.ENGLISH)
 private fun monthName(ym: YearMonth) = ym.month.getDisplayName(JTextStyle.FULL, Locale.ENGLISH)
-private fun weekdayName(d: LocalDate) = d.dayOfWeek.getDisplayName(JTextStyle.FULL, Locale.ENGLISH)
 
 /**
  * Home in the L2 language (flow 4): month header with search and the bell, one tinted card for the month
- * (green on track, amber from 90% of the budget, red over it, grey without a budget) with day bars, the
- * budget row and the spends to check, then Today and every earlier day of the month, ending on the stack
- * of month receipts (4.11). 4.6d is the SMS first day, 4.9 the manual one, 4.10 the loading shimmer.
+ * (green on track or without a budget, amber from 90% of it, red over it) with day bars, the
+ * budget bar (F6), then Today and every earlier day of the month, ending on the stack
+ * of month receipts (4.11). Spends to check are the bell's badge. 4.6 is the SMS first day, 4.9 the manual one, 4.10 the loading shimmer.
  */
 @Composable
 fun HomeScreen(
     txns: List<TransactionEntity>, pending: List<TransactionEntity>, today: LocalDate, ready: Boolean, manual: Boolean, budgets: List<BudgetEntity>,
-    onOpenTxn: (Long) -> Unit, onSearch: () -> Unit, onToCheck: () -> Unit, onAdd: () -> Unit, onMonth: (YearMonth) -> Unit, onBudgets: () -> Unit, onSwitchToSms: () -> Unit,
+    onOpenTxn: (Long) -> Unit, onSearch: () -> Unit, onToCheck: () -> Unit, onAdd: () -> Unit, onMonth: (YearMonth) -> Unit, onBudgets: () -> Unit, onSetBudget: () -> Unit, importDone: Boolean,
 ) = CanvasSized {
     val ym = YearMonth.from(today)
     val listed = remember(txns) { txns.filter { Ledger.isListed(it) } }
@@ -82,13 +90,13 @@ fun HomeScreen(
     val intro = rememberIntroClock(ready)
 
     Box(Modifier.fillMaxSize().background(Color.White).introSkip(intro)) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().padding(start = 22.dp, end = 22.dp, top = 22.dp),
+        Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(start = 22.dp, end = 22.dp, top = 22.dp),
             verticalArrangement = Arrangement.spacedBy(22.dp)) {
-            Header(monthName(ym), today.format(longDate), toCheck.size, onSearch, onToCheck)
+            // P6: every block rises in order from the top, 70 ms apart, moving up 18 dp as it fades in.
+            Box(Modifier.introRise(intro, 0)) { Header(monthName(ym), today.format(longDate), toCheck.size, onSearch, onToCheck) }
             when {
                 !ready -> Loading()
-                noHistory && !manual -> FirstDaySms(ym, today, budgets.isNotEmpty(), intro, onBudgets, onAdd)
-                else -> MonthHome(txns, listed, toCheck, today, ym, manual, budgets, intro, onOpenTxn, onToCheck, onAdd, onMonth, onBudgets)
+                else -> MonthHome(txns, listed, toCheck, today, ym, manual, budgets, intro, noHistory && !manual && importDone, onOpenTxn, onAdd, onMonth, onBudgets, onSetBudget)
             }
             if (!ready || listed.isEmpty() || !endsOnStack(listed, ym)) Spacer(Modifier.navigationBarsPadding().height(118.dp))
         }
@@ -101,7 +109,7 @@ fun HomeScreen(
 private fun Header(title: String, date: String, count: Int, onSearch: () -> Unit, onBell: () -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) { T(title, 30, 600, L2.ink, ls = -0.03f, lh = 1.1f); T(date, 14, 400, L2.t3) }
-        L2RoundButton(L2I.search, "Search your spends", onClick = onSearch)
+        Box(Modifier.searchShared()) { L2RoundButton(L2I.search, "Search your spends", onClick = onSearch) }
         Box(Modifier.size(44.dp)) {
             L2RoundButton(L2I.bell, if (count > 0) "Notifications, $count spends to check" else "Notifications, nothing new", onClick = onBell)
             if (count > 0) Box(Modifier.align(Alignment.TopEnd).offset(x = (-2).dp, y = 4.dp).shadow(0.dp, CircleShape).clip(CircleShape).background(Color.White).padding(2.dp)) {
@@ -116,7 +124,7 @@ private fun Header(title: String, date: String, count: Int, onSearch: () -> Unit
 @Composable
 private fun MonthHome(
     txns: List<TransactionEntity>, listed: List<TransactionEntity>, toCheck: List<TransactionEntity>, today: LocalDate, ym: YearMonth, manual: Boolean,
-    budgets: List<BudgetEntity>, intro: IntroClock, onOpenTxn: (Long) -> Unit, onToCheck: () -> Unit, onAdd: () -> Unit, onMonth: (YearMonth) -> Unit, onBudgets: () -> Unit,
+    budgets: List<BudgetEntity>, intro: IntroClock, nothingFound: Boolean, onOpenTxn: (Long) -> Unit, onAdd: () -> Unit, onMonth: (YearMonth) -> Unit, onBudgets: () -> Unit, onSetBudget: () -> Unit,
 ) {
     val first = ym.atDay(1)
     val monthSpent = remember(txns, today) { Ledger.spentBetween(txns, first, today) }
@@ -126,81 +134,63 @@ private fun MonthHome(
     val daily = remember(txns, ym) { (1..ym.lengthOfMonth()).map { d -> val day = ym.atDay(d); if (day.isAfter(today)) -1L else Ledger.spentOn(txns, day) } }
     val daysLeft = ym.lengthOfMonth() - today.dayOfMonth
     val firstDayHere = remember(listed) { listed.minOfOrNull { Ledger.day(it) } }
-    val dayOne = manual && monthSpent == 0L && (firstDayHere == null || firstDayHere == today)
+    val dayOne = monthSpent == 0L && (firstDayHere == null || firstDayHere == today)
 
     val budgetPaise = overall?.budget?.amountPaise
     val over = overall != null && monthSpent > budgetPaise!!
     val near = overall != null && !over && monthSpent * 100 >= budgetPaise!! * 90
-    val st = when { overall == null || dayOne -> L2.neutral; over -> L2.over; near -> L2.near; else -> L2.track }
-    val line = when (st) { L2.neutral -> L2.line2; L2.over -> Color(0x24B42318); L2.near -> Color(0x296B5418); else -> Color(0x240E6A33) }
-    val chip = when { overall == null || dayOne -> null; over -> "Over budget"; near -> "Near budget"; else -> "On track" }
-
-    // One line under the total, in the card's voice.
+    val st = when { nothingFound -> L2.neutral; over -> L2.over; near -> L2.near; else -> L2.track }
+    val line = when (st) { L2.neutral -> L2.line2; L2.over -> Color(0x297A3A33); L2.near -> Color(0x296B5418); else -> Color(0x240E6A33) }
+    val chip = when { overall == null -> null; over -> "Over budget"; near -> "Near budget"; else -> "On track" }
     val prev = ym.minusMonths(1)
-    val prevSame = remember(txns, today) { Ledger.spentBetween(txns, prev.atDay(1), prev.atDay(minOf(today.dayOfMonth, prev.lengthOfMonth()))) }
     val hasPrev = remember(listed) { listed.any { YearMonth.from(Ledger.day(it)) == prev } }
-    val sub: Pair<String, String>? = when {
-        dayOne -> "Day 1." to " Add spends as you go."
-        over && overall != null -> {
-            var run = 0L; var at: LocalDate? = null
-            for (d in 1..today.dayOfMonth) { run += daily[d - 1].coerceAtLeast(0); if (run > budgetPaise!! && at == null) at = ym.atDay(d) }
-            ("Went over on " + Dates.dayMonth(at ?: today)) to (if (daysLeft > 0) ", with $daysLeft " + (if (daysLeft == 1) "day" else "days") + " still to go" else "")
-        }
-        overall != null && (near || todaySpent == 0L || today.dayOfMonth == 1) -> {
-            val left = (budgetPaise!! - monthSpent).coerceAtLeast(0); val days = if (todaySpent == 0L) daysLeft + 1 else daysLeft.coerceAtLeast(1)
-            if (today.dayOfMonth == 1 && monthSpent == 0L) ("About " + Money.whole(left / days) + " a day") to " keeps you in ${monthName(ym)}’s budget"
-            else if (near) ("About " + Money.whole(left / days) + " a day") to if (days == 1) " for the last day" else " for the last $days days"
-            else (Money.whole(left / days) + " a day") to " keeps you in budget"
-        }
-        hasPrev && monthSpent != prevSame -> (Money.whole(kotlin.math.abs(monthSpent - prevSame)) + if (monthSpent < prevSame) " less" else " more") to " than this point in ${monthName(prev)}"
-        else -> null
-    }
 
-    // ---- the card
-    Column(Modifier.graphicsLayer { alpha = intro.rise(1) }.fillMaxWidth().clip(RoundedCornerShape(32.dp)).background(st.bg).padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                T("Spent so far", 15, 500, st.t2)
-                BigRupees((monthSpent * intro.month).toLong(), st.t2, Money.whole(monthSpent))
+    // ---- the card (F6): the total and its state, the budget bar, then the days. Nothing else.
+    Column(Modifier.introRise(intro, 1).fillMaxWidth().clip(RoundedCornerShape(32.dp)).background(st.bg).padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            // P5: the pill sits on the label line, so the amount gets the card's full width.
+            Row(Modifier.fillMaxWidth().heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically) {
+                T("Spent so far", 15, 500, st.t2, modifier = Modifier.weight(1f))
+                if (chip != null) StatePill(chip, st, onBudgets)
             }
-            if (chip != null) StateChip(chip, st)
+            BigRupees(scaled(monthSpent, intro.month), st.t2, Money.whole(monthSpent))
         }
-        if (sub != null) Bold(sub.first, sub.second, st.t2, Modifier.offset(y = (-4).dp))
-        DayBars(daily, today.dayOfMonth - 1, st, intro, first, ym, Modifier.clickable { onMonth(ym) })
-        if (overall != null && !dayOne) {
+        if (nothingFound) Bold("Day 1.", " No bank SMS found from the last 6 months.", st.t2)
+        else if (overall != null) {
             val left = budgetPaise!! - monthSpent
-            CardRow(line, { Box(Modifier.size(36.dp).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) { Icon(L2I.wallet, null, tint = L2.ink, modifier = Modifier.size(18.dp)) } },
-                title = {
-                    val c = when { over -> L2.over.fg; near -> L2.near.fg; else -> L2.ink }
-                    val shown = (kotlin.math.abs(left) * intro.month).toLong()
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                val part = if (over) 1f else if (budgetPaise > 0) (monthSpent.toDouble() / budgetPaise).toFloat() else 0f
+                Box(Modifier.fillMaxWidth().height(10.dp).clip(CircleShape).background(Color(0x1A14171C))) {
+                    val f = (part * intro.bar).coerceIn(0f, 1f)
+                    if (f > 0f) Box(Modifier.fillMaxWidth(f).fillMaxHeight().clip(CircleShape).background(when { over -> Color(0xFFDC3B2F); near -> Color(0xFFC48A00); else -> Color(0xFF5E9C74) }))
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val shown = Money.whole(scaled(kotlin.math.abs(left), intro.month))
                     androidx.compose.material3.Text(buildAnnotatedString {
-                        withStyle(SpanStyle(color = c)) { append(Money.whole(shown) + if (over) " over" else " left") }
-                        append(if (over) " your " else " of "); append(Money.whole(budgetPaise))
-                    }, style = rowTitle, color = L2.ink, maxLines = 1)
-                },
-                sub = if (over) "See where it went in Budgets" else if (daysLeft == 0) "Last day, see your budgets" else "$daysLeft " + (if (daysLeft == 1) "day" else "days") + " to go, see your budgets", st = st, onClick = onBudgets)
+                        withStyle(SpanStyle(color = L2.ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)) { append(shown + if (over) " over" else " left") }
+                        append((if (over) " " else " of ") + Money.whole(budgetPaise))
+                    }, Modifier.weight(1f).alignByBaseline(), color = st.t2, maxLines = 1, style = androidx.compose.ui.text.TextStyle(fontFamily = Geist, fontSize = 13.sp, fontFeatureSettings = TNUM))
+                    T(when (daysLeft) { 0 -> "Last day"; 1 -> "1 day to go"; else -> "$daysLeft days to go" }, 13, 400, st.t2, maxLines = 1, modifier = Modifier.alignByBaseline())
+                }
+            }
+        } else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Bold(if (dayOne) "Day 1. " else "", "Add a budget to see how much is left each month.", st.t2, Modifier.weight(1f))
+            Row(Modifier.height(44.dp).clip(CircleShape).background(Color.White).clickable(onClick = onSetBudget).semantics { contentDescription = "Add a budget" }.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Icon(L2I.plus, null, tint = L2.ink, modifier = Modifier.size(16.dp)); T("Budget", 15, 600, L2.ink)
+            }
         }
-        if (toCheck.isNotEmpty()) CardRow(line, {
-            Box(Modifier.size(36.dp).clip(CircleShape).background(L2.orange), contentAlignment = Alignment.Center) { T("${toCheck.size}", 16, 700, Color.White) }
-        }, title = { T("${toCheck.size} spend" + (if (toCheck.size == 1) "" else "s") + " to check", 15, 600, L2.ink) },
-            sub = names(toCheck), st = st, onClick = onToCheck)
+        DayBars(daily, today.dayOfMonth - 1, st, line, intro, firstDayHere, ym) { onMonth(ym) }
     }
 
     // ---- Today
-    Column(Modifier.graphicsLayer { alpha = intro.rise(2) }) {
-        val usual = remember(txns, today) { usualFor(txns, today, firstDayHere) }
+    Column(Modifier.introRise(intro, 4)) {
         Column(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-                T("Today", 20, 600, L2.ink, ls = -0.02f, modifier = Modifier.weight(1f)); T(Money.whole((todaySpent * intro.rows).toLong()), 20, 600, L2.ink, ls = -0.02f, num = true)
+                T("Today", 20, 600, L2.ink, ls = -0.02f, modifier = Modifier.weight(1f)); T(Money.whole(scaled(todaySpent, intro.rows)), 20, 600, L2.ink, ls = -0.02f, num = true)
             }
-            Row(Modifier.fillMaxWidth()) {
-                if (todayRows.isEmpty()) T("Nothing yet", 13, 400, L2.t2, modifier = Modifier.weight(1f))
-                else if (usual != null && usual != todaySpent) Bold(Money.whole(kotlin.math.abs(todaySpent - usual)) + if (todaySpent > usual) " more" else " less", " than a usual ${weekdayName(today)}", L2.t2, Modifier.weight(1f), 13)
-                else Spacer(Modifier.weight(1f))
-                val n = todayRows.count { Ledger.isSpend(it) }
-                if (n > 0) T("$n " + if (n == 1) "spend" else "spends", 13, 400, L2.t3)
-            }
+            val n = todayRows.count { Ledger.isSpend(it) }
+            T(if (todayRows.isEmpty()) "Nothing yet" else if (n == 0) "No spends" else "$n " + if (n == 1) "spend" else "spends", 13, 400, L2.t2)
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(L2.line))
         if (todayRows.isEmpty()) {
@@ -212,7 +202,8 @@ private fun MonthHome(
                     EmptyCard(L2I.cal, "A fresh month", "${monthName(ym)} starts at zero. ${monthName(prev)} ended at ${Money.whole(prevSpent)}" + (if (pb != null) ", ${pb.percent}% of its ${Money.whole(pb.budget.amountPaise)} budget." else "."),
                         "See ${monthName(prev)} in Spending", null) { onMonth(prev) }
                 }
-                dayOne -> { EmptyCard(L2I.plus, "Add your first spend", "Chai, an auto, groceries: type the amount and pick a category. About five seconds.", "Add a spend", L2I.plus, onAdd); GhostRows() }
+                listed.isEmpty() && !manual -> { EmptyCard(L2I.msg, "Your first spend will land here", "Pay by UPI or card as usual. When your bank sends the SMS, Kharcha asks you to approve it.", "Add a cash spend", L2I.plus, onAdd); GhostRows() }
+                manual && dayOne -> { EmptyCard(L2I.plus, "Add your first spend", "Chai, an auto, groceries: type the amount and pick a category. About five seconds.", "Add a spend", L2I.plus, onAdd); GhostRows() }
                 manual -> EmptyCard(L2I.plus, "Nothing added today", "Spent on chai, an auto or groceries? It takes about five seconds.", "Add a spend", L2I.plus, onAdd)
                 else -> EmptyCard(L2I.cash, "No spends today", "No bank SMS for a payment since midnight. Paid cash somewhere?", "Add a cash spend", L2I.plus, onAdd)
             }
@@ -221,8 +212,10 @@ private fun MonthHome(
 
     // ---- earlier days this month
     val earlier = remember(listed, today) { listed.filter { val d = Ledger.day(it); d.isBefore(today) && !d.isBefore(first) }.groupBy { Ledger.day(it) }.toSortedMap(compareByDescending { it }) }
+    var block = 5
     earlier.forEach { (d, rows) ->
-        Column(Modifier.graphicsLayer { alpha = intro.rise(3) }) {
+        val myBlock = block++
+        Column(Modifier.introRise(intro, myBlock)) {
             Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.Bottom) {
                 T(if (d == today.minusDays(1)) "Yesterday" else d.format(dayHead), 15, 600, L2.ink, modifier = Modifier.weight(1f))
                 val s = rows.filter { Ledger.isSpend(it) }.sumOf { it.amountPaise }
@@ -233,10 +226,19 @@ private fun MonthHome(
         }
     }
 
-    // ---- 4.11 end of Home: the months before, filed underneath
+    // ---- 4.20 end of Home
     val before = remember(listed, ym) { (1..3).map { ym.minusMonths(it.toLong()) }.filter { m -> listed.any { YearMonth.from(Ledger.day(it)) == m } } }
-    if (before.isNotEmpty()) MonthStack(first, before, txns, budgets) { onMonth(before.first()) }
+    // M1 (4.20): the month's seal, then "You've reached 1 October" and See earlier months.
+    val segs = remember(listed, ym, today) { listed.filter { Ledger.isSpend(it) && YearMonth.from(Ledger.day(it)) == ym && !Ledger.day(it).isAfter(today) }.groupBy { it.categoryKey }.map { (k, v) -> k to v.sumOf { it.amountPaise } }.sortedByDescending { it.second } }
+    val receipts = remember(before, txns, budgets) { before.map { m ->
+        val o = Budgets.statuses(budgets, txns, m).firstOrNull { it.isOverall }
+        Receipt(m, o?.spentPaise ?: Budgets.spentByCategory(txns, m).values.sum(), o?.budget?.amountPaise)
+    } }
+    if (segs.isNotEmpty()) Box(Modifier.introRise(intro, block)) { MonthEnd(first, receipts, if (before.isNotEmpty()) ({ onMonth(before.first()) }) else null) }
 }
+
+/** Counting-up amounts in Double, so big totals (₹9,99,99,999) land exactly; Float loses the last digits. */
+private fun scaled(paise: Long, f: Float): Long = if (f >= 1f) paise else (paise * f.toDouble()).toLong()
 
 private fun endsOnStack(listed: List<TransactionEntity>, ym: YearMonth) = (1..3).any { m -> listed.any { YearMonth.from(Ledger.day(it)) == ym.minusMonths(m.toLong()) } }
 
@@ -247,82 +249,51 @@ private fun Modifier.bleed(side: androidx.compose.ui.unit.Dp) = layout { m, c ->
     layout(c.maxWidth, p.height) { p.place(-extra / 2, 0) }
 }
 
-private val rowTitle = androidx.compose.ui.text.TextStyle(fontFamily = Geist, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = TNUM)
-
-private fun names(p: List<TransactionEntity>): String {
-    val parts = p.take(3).map { Ledger.title(it) + " " + Money.whole(it.amountPaise) }
-    return when { parts.size == 1 -> parts[0]; p.size <= 3 -> parts.dropLast(1).joinToString(", ") + " and " + parts.last(); else -> parts.joinToString(", ") + " and ${p.size - 3} more" }
-}
-
-/** Average spend on this weekday over the last four weeks, once there are four weeks of history. */
-private fun usualFor(txns: List<TransactionEntity>, today: LocalDate, since: LocalDate?): Long? {
-    if (since == null || since.isAfter(today.minusDays(28))) return null
-    return (1..4).sumOf { Ledger.spentOn(txns, today.minusWeeks(it.toLong())) } / 4
-}
-
 @Composable
 private fun Bold(bold: String, rest: String, color: Color, modifier: Modifier = Modifier, size: Int = 14) =
     androidx.compose.material3.Text(buildAnnotatedString { withStyle(SpanStyle(color = L2.ink, fontWeight = FontWeight.SemiBold)) { append(bold) }; append(rest) },
         modifier, color = color, style = androidx.compose.ui.text.TextStyle(fontFamily = Geist, fontSize = size.sp, lineHeight = (size * 1.45f).sp, fontFeatureSettings = TNUM))
 
-/** ₹ 28/500 in the card's grey, then the amount at 56/600. */
+/** ₹ 26/500 in the card's grey, then the amount at 52/600 (E12). */
 @Composable
 private fun BigRupees(paise: Long, rupeeColor: Color, label: String) {
     Row(Modifier.semantics { contentDescription = label }, verticalAlignment = Alignment.Top) {
-        T("₹", 28, 500, rupeeColor, modifier = Modifier.padding(top = 6.dp, end = 4.dp))
-        T(Money.group(Math.round(paise / 100.0)), 56, 600, L2.ink, ls = -0.045f, num = true, lh = 1.0f)
+        T("₹", 26, 500, rupeeColor, modifier = Modifier.padding(top = 7.dp, end = 4.dp))
+        T(Money.group(Math.round(paise / 100.0)), 52, 600, L2.ink, ls = -0.045f, num = true, lh = 1.0f)
     }
 }
 
+/** F6: the budget state as a white pill with a chevron; opens Budgets. */
 @Composable
-private fun StateChip(text: String, st: L2.State) =
-    Row(Modifier.height(28.dp).clip(CircleShape).background(Color.White).padding(start = 10.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+private fun StatePill(text: String, st: L2.State, onClick: () -> Unit) =
+    Row(Modifier.height(32.dp).clip(CircleShape).background(Color.White).clickable(onClick = onClick).semantics { contentDescription = "$text. Opens Budgets." }.padding(start = 10.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(Modifier.size(8.dp).clip(CircleShape).background(st.dot)); T(text, 13, 600, st.fg, maxLines = 1)
+        Icon(L2I.chev, null, tint = st.fg, modifier = Modifier.size(14.dp))
     }
-
-@Composable
-private fun CardRow(line: Color, lead: @Composable () -> Unit, title: @Composable () -> Unit, sub: String, st: L2.State, onClick: () -> Unit) {
-    Column(Modifier.fillMaxWidth()) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(line))
-        Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(top = 14.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            lead()
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) { title(); T(sub, 13, 400, st.t2, maxLines = 1) }
-            Icon(L2I.chev, null, tint = st.t2, modifier = Modifier.size(18.dp))
-        }
-    }
-}
 
 /**
- * One bar a day: past days in the card's bar colour, today orange, days still to come as white stubs.
- * The dotted line is the daily average so far. Bars rise left to right on open (kh-rise).
+ * F14: the same chart as Spending, one bar a day on a square-root scale; the average is written above it, not drawn.
+ * Bars rise left to right on open (kh-rise). Labels only at the two ends. Opens Spending.
  */
 @Composable
-private fun DayBars(daily: List<Long>, todayIdx: Int, st: L2.State, intro: IntroClock, first: LocalDate, ym: YearMonth, modifier: Modifier) {
-    val past = daily.take(todayIdx + 1).map { it.coerceAtLeast(0) }
-    val mx = (daily.maxOrNull() ?: 0L).coerceAtLeast(1L)
-    val avg = if (past.isNotEmpty()) past.sum() / past.size else 0L
-    val barColor = if (st == L2.neutral) Color(0xFFB1B8C3) else Color(0x3314171C)
-    Column(modifier.fillMaxWidth().padding(top = 4.dp).semantics { contentDescription = "Spends each day in ${monthName(ym)}, today in orange. Opens Spending." }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(Modifier.fillMaxWidth().height(64.dp)) {
-            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.Bottom) {
-                daily.forEachIndexed { i, v ->
-                    val h = when { v < 0 -> 4f; else -> maxOf(4f, 64f * v / mx) }
-                    val c = when { v < 0 -> Color.White.copy(alpha = .8f); i == todayIdx -> L2.orange; else -> barColor }
-                    val p = intro.barRise(i)
-                    Box(Modifier.weight(1f).height(h.dp).graphicsLayer { scaleY = p; transformOrigin = TransformOrigin(.5f, 1f) }.clip(RoundedCornerShape(3.dp)).background(c))
-                }
-            }
-            if (avg > 0 && past.count { it > 0 } > 1) {
-                val y = 64f * avg / mx
-                Canvas(Modifier.fillMaxWidth().height(1.dp).align(Alignment.BottomStart).offset(y = (-y).dp)) {
-                    drawLine(st.t2.copy(alpha = .35f), Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(1.5f, 2.5f)))
-                }
-                Box(Modifier.align(Alignment.BottomStart).offset(y = (-(y + 3)).dp).background(st.bg).padding(end = 6.dp)) {
-                    T("avg " + app.expenseslog.ui.canvas.shortRupees(avg) + " a day", 11, 400, st.t2.copy(alpha = .7f))
-                }
+private fun DayBars(daily: List<Long>, todayIdx: Int, st: L2.State, line: Color, intro: IntroClock, earliest: LocalDate?, ym: YearMonth, onClick: () -> Unit) {
+    val bars = daily.mapIndexed { i, v ->
+        val day = ym.atDay(i + 1)
+        app.expenseslog.ui.spending.BarD(v.coerceAtLeast(0), v < 0, earliest?.let { day.isBefore(it) } ?: true, "", i == todayIdx, i == todayIdx, desc = "", click = null)
+    }
+    val past = bars.filter { !it.fut && !it.before }
+    val avg = if (past.isNotEmpty()) past.sumOf { it.v } / past.size else 0L
+    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).clearAndSetSemantics { contentDescription = "Spends each day in ${monthName(ym)}, " + (if (avg > 0) "average ${Money.whole(avg)} a day" else "nothing yet") + ". Opens Spending."; role = androidx.compose.ui.semantics.Role.Button; onClick(null) { onClick(); true } }) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(line))
+        Column(Modifier.fillMaxWidth().padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (avg == 0L) Row(Modifier.fillMaxWidth()) { T("Each day", 13, 400, st.t2, modifier = Modifier.weight(1f)); T("Average after your first spends", 13, 400, st.t2) }
+            else app.expenseslog.ui.spending.ChartHead("Each day", avg, st.t2)
+            val bar = st.t2.copy(alpha = .55f)
+            app.expenseslog.ui.spending.SpendBars(bars, null, null, 4, 3, Unit, app.expenseslog.ui.spending.BarLook(bar, bar.copy(alpha = bar.alpha * .55f), st.bg, st.t2) { intro.barRise(it) }, height = 88, labels = false)
+            Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                T("1 " + ym.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH), 12, 400, st.t2, modifier = Modifier.weight(1f)); T("${ym.lengthOfMonth()}", 12, 400, st.t2)
             }
         }
-        Row(Modifier.fillMaxWidth()) { T(Dates.dayMonth(first), 12, 400, st.t2, modifier = Modifier.weight(1f)); T("${ym.lengthOfMonth()}", 12, 400, st.t2) }
     }
 }
 
@@ -334,13 +305,13 @@ fun TxRow(t: TransactionEntity, top: Boolean, scale: Float = 1f, onClick: () -> 
     if (top) Box(Modifier.fillMaxWidth().height(1.dp).background(L2.line))
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 11.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         if (credit) Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFFDCF3E5)), contentAlignment = Alignment.Center) { Icon(app.expenseslog.ui.kit.L.CallReceived, null, tint = L2.green, modifier = Modifier.size(18.dp)) }
-        else Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(catSoft(t.categoryKey)), contentAlignment = Alignment.Center) { Icon(iconVector(Catalog.icon(t.categoryKey)), null, tint = catColor(t.categoryKey), modifier = Modifier.size(18.dp)) }
+        else Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(catSoft(t.categoryKey)), contentAlignment = Alignment.Center) { Icon(iconVector(Catalog.icon(t.categoryKey)), null, tint = app.expenseslog.ui.kit.catInk(t.categoryKey), modifier = Modifier.size(18.dp)) }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             T(Ledger.title(t), 15, 500, if (dim) L2.t3 else L2.ink, maxLines = 1)
             val what = when { dim -> "Not counted"; credit -> Catalog.subName(t.subcategoryKey)?.takeIf { it != "Other" } ?: "Money in"; else -> Catalog.subName(t.subcategoryKey) ?: Catalog.categoryName(t.categoryKey) }
             T(Dates.time(t.occurredAt) + ", " + what, 13, 400, L2.t3, maxLines = 1)
         }
-        val amt = Math.round(t.amountPaise * scale / 100.0) * 100
+        val amt = if (scale >= 1f) t.amountPaise else Math.round(t.amountPaise * scale.toDouble() / 100.0) * 100
         T((if (credit) "+" else "") + Money.whole(amt), 15, 600, when { dim -> L2.t3; credit -> L2.green; else -> L2.ink }, num = true)
     }
 }
@@ -377,61 +348,6 @@ private fun GhostRows() {
     }
 }
 
-// ------------------------------------------------------------------ 4.6d first day (SMS)
-
-@Composable
-private fun FirstDaySms(ym: YearMonth, today: LocalDate, hasBudget: Boolean, intro: IntroClock, onBudgets: () -> Unit, onAdd: () -> Unit) {
-    Column(Modifier.graphicsLayer { alpha = intro.rise(1); translationY = (1f - intro.rise(1)) * 30f }.fillMaxWidth().clip(RoundedCornerShape(32.dp)).background(L2.grey).padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) { T("Spent in ${monthName(ym)}", 15, 500, L2.t2); BigRupees(0, L2.t2, "₹0") }
-            Row(Modifier.height(28.dp).clip(CircleShape).background(Color.White).padding(start = 10.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                Box(Modifier.size(8.dp).clip(CircleShape).background(Color(0xFF16A34A))); T("Reading bank SMS", 13, 600, L2.ink)
-            }
-        }
-        Bold("Counting starts today.", " Every spend from now adds up here.", L2.t2, Modifier.offset(y = (-4).dp))
-        if (!hasBudget) CardRow(L2.line2, { Box(Modifier.size(36.dp).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) { Icon(L2I.wallet, null, tint = L2.ink, modifier = Modifier.size(18.dp)) } },
-            title = { T("Set a monthly budget", 15, 600, L2.ink) }, sub = "Optional. You can add it later.", st = L2.neutral, onClick = onBudgets)
-    }
-    Column(Modifier.graphicsLayer { alpha = intro.rise(2) }) {
-        Column(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(Modifier.fillMaxWidth()) { T("Today", 20, 600, L2.ink, ls = -0.02f, modifier = Modifier.weight(1f)); T("₹0", 20, 600, L2.ink, ls = -0.02f) }
-            T(today.format(shortDay), 13, 400, L2.t2)
-        }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(L2.line))
-        Row(Modifier.fillMaxWidth().padding(vertical = 12.dp).semantics { contentDescription = "Waiting for your first bank SMS" }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(L2.grey), contentAlignment = Alignment.Center) { Icon(L2I.msg, null, tint = L2.ink, modifier = Modifier.size(18.dp)) }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) { T("Waiting for your first bank SMS", 15, 500, L2.ink); T("Pay by UPI or card as usual", 13, 400, L2.t3) }
-            WaitingDot()
-        }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(L2.line))
-        T("When it arrives, Kharcha asks you to approve it with one tap, and it lands here under Today.", 13, 400, L2.t2, lh = 1.5f, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
-    }
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(L2.grey).padding(start = 18.dp, end = 16.dp, top = 14.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) { T("Paid in cash?", 15, 600, L2.ink); T("Cash never sends an SMS.", 13, 400, L2.t2) }
-        Row(Modifier.height(44.dp).clip(CircleShape).background(L2.ink).clickable(onClick = onAdd).padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Icon(L2I.plus, null, tint = Color.White, modifier = Modifier.size(16.dp)); T("Add cash", 15, 600, Color.White)
-        }
-    }
-    Row(Modifier.fillMaxWidth().offset(y = (-20).dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-        Icon(L2I.lock, null, tint = L2.t3, modifier = Modifier.size(13.dp)); Spacer(Modifier.width(6.dp)); T("Kharcha reads only bank, card and UPI SMS.", 12, 400, L2.t3)
-    }
-}
-
-/** The small green dot that breathes slowly beside "Waiting for your first bank SMS" (kh-wait, 2.2 s). */
-@Composable
-private fun WaitingDot() {
-    val calm = animationsOff(LocalContext.current)
-    val t = if (calm) 1f else rememberInfiniteTransition(label = "wait").animateFloat(0f, 1f, infiniteRepeatable(tween(2200, easing = CubicBezierEasing(.16f, 1f, .3f, 1f))), label = "w").value
-    Box(Modifier.padding(end = 6.dp).size(22.dp), contentAlignment = Alignment.Center) {
-        if (!calm) Canvas(Modifier.size(22.dp)) {
-            val g = (t / .7f).coerceAtMost(1f)
-            drawCircle(Color(0xFF16A34A).copy(alpha = .45f * (1f - g)), radius = 4.dp.toPx() + 7.dp.toPx() * g)
-        }
-        Box(Modifier.size(8.dp).clip(CircleShape).background(Color(0xFF16A34A)))
-    }
-}
-
 // ------------------------------------------------------------------ 4.10 loading
 
 @Composable
@@ -458,52 +374,83 @@ private fun Loading() {
     }
 }
 
-// ------------------------------------------------------------------ 4.11 end of Home
+// ------------------------------------------------------------------ 4.20 end of Home
 
+private class Receipt(val ym: YearMonth, val spent: Long, val budget: Long?)
+
+/**
+ * F17 (canvas 4.20, Home-End-Stack): the torn edge, "You've reached 1 October", then the last 3 months as a
+ * stack of receipts. The newest is on top with its total, days and how it did against the budget; the two
+ * before it peek out behind, smaller and paler. The whole stack is one tap target, and the ink button stays.
+ */
 @Composable
-private fun MonthStack(first: LocalDate, before: List<YearMonth>, txns: List<TransactionEntity>, budgets: List<BudgetEntity>, onOpen: () -> Unit) {
-    // The torn edge: Home is a receipt, so the months before it are receipts too (4.11).
+private fun MonthEnd(first: LocalDate, receipts: List<Receipt>, onEarlier: (() -> Unit)?) {
+    val bg = Color(0xFFF3F5F8)
     Column(Modifier.padding(top = 10.dp)) {
-    Canvas(Modifier.bleed(22.dp).fillMaxWidth().height(8.dp)) {
-        val step = 12.dp.toPx(); val path = androidx.compose.ui.graphics.Path()
+    Canvas(Modifier.bleed(22.dp).fillMaxWidth().height(10.dp)) {
+        val step = 13.4.dp.toPx(); val path = androidx.compose.ui.graphics.Path()
         path.moveTo(0f, size.height); var x = 0f
         while (x < size.width) { path.lineTo(x + step / 2, 0f); path.lineTo(x + step, size.height); x += step }
-        path.close(); drawPath(path, Color(0xFFF3F5F8))
+        path.close(); drawPath(path, bg)
     }
-    Column(Modifier.bleed(22.dp).fillMaxWidth().background(Color(0xFFF3F5F8))
+    Column(Modifier.bleed(22.dp).fillMaxWidth().background(bg)
         .padding(start = 24.dp, end = 24.dp, top = 30.dp, bottom = 170.dp).navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
-        T("You've reached " + Dates.dayMonth(first).let { d -> first.dayOfMonth.toString() + " " + first.month.getDisplayName(JTextStyle.FULL, Locale.ENGLISH) }, 22, 600, L2.ink, ls = -0.02f, align = TextAlign.Center)
+        T("You've reached 1 " + first.month.getDisplayName(JTextStyle.FULL, Locale.ENGLISH), 22, 600, L2.ink, ls = -0.02f, align = TextAlign.Center)
         Spacer(Modifier.height(6.dp))
-        T("The months before it are filed underneath.", 14, 400, L2.t2, align = TextAlign.Center, lh = 1.5f)
-        Spacer(Modifier.height(24.dp))
-        val stack = before.take(3).reversed()
-        Box(Modifier.fillMaxWidth().height((96 + 30 * (stack.size - 1)).dp).clickable(onClick = onOpen)) {
-            stack.forEachIndexed { i, m ->
-                val topCard = i == stack.lastIndex
-                val spent = Ledger.spentBetween(txns, m.atDay(1), m.atEndOfMonth())
-                val b = Budgets.statuses(budgets, txns, m).firstOrNull { it.isOverall }
-                val sc = 1f - .04f * (stack.lastIndex - i)
-                Column(Modifier.offset(y = (30 * i).dp).graphicsLayer { scaleX = sc; scaleY = sc; transformOrigin = TransformOrigin(.5f, 0f) }
-                    .shadow(8.dp, RoundedCornerShape(20.dp), ambientColor = Color(0x1414171C), spotColor = Color(0x1414171C))
-                    .fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(if (topCard) Color.White else if (i == stack.lastIndex - 1) Color(0xFFFAFAFB) else Color(0xFFF6F7F9))
-                    .padding(start = 20.dp, end = 20.dp, top = if (topCard) 18.dp else 9.dp, bottom = if (topCard) 16.dp else 40.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-                        T(monthName(m), if (topCard) 17 else 13, 600, if (topCard) L2.ink else L2.t2, modifier = Modifier.weight(1f)); T(Money.whole(spent), if (topCard) 24 else 13, 600, if (topCard) L2.ink else L2.t2, ls = -0.02f, num = true)
-                    }
-                    if (topCard) {
-                        Canvas(Modifier.fillMaxWidth().height(1.dp)) { drawLine(Color(0xFFD5D9DF), Offset.Zero, Offset(size.width, 0f), 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))) }
-                        Row(Modifier.fillMaxWidth()) {
-                            T("${m.lengthOfMonth()} days" + (b?.let { ", budget " + Money.whole(it.budget.amountPaise) } ?: ""), 13, 400, L2.t3, modifier = Modifier.weight(1f))
-                            if (b != null) T(Money.whole(kotlin.math.abs(b.leftPaise)) + if (b.over) " over" else " under", 13, 600, if (b.over) L2.over.fg else L2.green)
+        T(if (receipts.isNotEmpty()) "The months before it are filed underneath." else "That's the whole month so far. Search finds any spend.", 14, 400, L2.t2, align = TextAlign.Center, lh = 1.5f, modifier = Modifier.widthIn(max = 290.dp))
+        if (receipts.isNotEmpty() && onEarlier != null) {
+            val shown = receipts.take(3).reversed() // oldest first, so the newest draws on top
+            val n = shown.size
+            val label = receipts.first().let { r -> "Open earlier months. " + monthName(r.ym) + " is on top, " + Money.whole(r.spent) + " spent" }
+            Box(Modifier.padding(top = 24.dp).fillMaxWidth().height((126 + 30 * (n - 1)).dp)
+                .clickable(onClick = onEarlier).semantics(mergeDescendants = true) { contentDescription = label }) {
+                shown.forEachIndexed { i, r ->
+                    val depth = n - 1 - i // 0 is the top card
+                    val top = depth == 0
+                    val scale = 1f - 0.04f * depth
+                    val fill = when (depth) { 0 -> Color.White; 1 -> Color(0xFFFDFDFE); else -> Color(0xFFFAFBFC) }
+                    Column(Modifier.fillMaxWidth().offset(y = (30 * i).dp).graphicsLayer { scaleX = scale; scaleY = scale; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f) }
+                        .shadow(if (top) 10.dp else 6.dp, RoundedCornerShape(20.dp, 20.dp, 4.dp, 4.dp), ambientColor = Color(0x3314171C), spotColor = Color(0x3314171C))) {
+                        // 0.12.1 (Rohit): the cards behind get a hairline edge so they don't melt into the grey.
+                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)).background(fill)
+                            .then(if (top) Modifier else Modifier.border(1.dp, Color(0xFFDCE0E6), RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)))
+                            .padding(start = 20.dp, end = 20.dp, top = if (top) 18.dp else 9.dp, bottom = if (top) 16.dp else 40.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                T(monthName(r.ym), if (top) 17 else 13, 600, if (top) L2.ink else L2.t2, ls = -0.01f, modifier = Modifier.weight(1f))
+                                T(Money.whole(r.spent), if (top) 24 else 13, 600, if (top) L2.ink else L2.t2, ls = -0.02f, num = true)
+                            }
+                            if (top) {
+                                Canvas(Modifier.fillMaxWidth().height(1.dp)) {
+                                    drawLine(Color(0xFFD5D9DF), Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())))
+                                }
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    val days = r.ym.lengthOfMonth()
+                                    T("$days days" + (r.budget?.let { ", budget " + Money.whole(it) } ?: ""), 13, 400, L2.t3, maxLines = 1, modifier = Modifier.weight(1f))
+                                    if (r.budget != null) {
+                                        val d = r.budget - r.spent
+                                        T(Money.whole(kotlin.math.abs(d)) + if (d >= 0) " under" else " over", 13, 600, if (d >= 0) Color(0xFF14804A) else Color(0xFFB42318), num = true)
+                                    }
+                                }
+                            }
+                        }
+                        // The receipt's torn bottom edge.
+                        Canvas(Modifier.fillMaxWidth().height(10.dp).offset(y = (-1).dp)) {
+                            val step = 14.dp.toPx(); val path = androidx.compose.ui.graphics.Path()
+                            path.moveTo(0f, 0f); path.lineTo(size.width, 0f); path.lineTo(size.width, 2.dp.toPx())
+                            var x = size.width
+                            while (x > 0f) { path.lineTo((x - step / 2).coerceAtLeast(0f), 9.dp.toPx()); path.lineTo((x - step).coerceAtLeast(0f), 2.dp.toPx()); x -= step }
+                            path.close(); drawPath(path, fill)
                         }
                     }
                 }
             }
-        }
-        Spacer(Modifier.height(22.dp))
-        Row(Modifier.height(44.dp).clip(CircleShape).background(L2.ink).clickable(onClick = onOpen).padding(start = 20.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            T("See earlier months", 14, 600, Color.White); Icon(L2I.chev, null, tint = Color.White, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.height(22.dp))
+            Row(Modifier.height(44.dp).clip(CircleShape).background(L2.ink).clickable(onClick = onEarlier).padding(start = 20.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                T("See earlier months", 14, 600, Color.White); Icon(L2I.chev, null, tint = Color.White, modifier = Modifier.size(16.dp))
+            }
         }
     }
     }
 }
+
+

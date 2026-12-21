@@ -31,6 +31,15 @@ object CategoryColors {
     fun display(stored: Long): Long = legacyToBright[stored]?.color ?: stored
     /** Tint for the icon square, when the colour is one of the palette's. */
     fun tint(stored: Long): Long? = (legacyToBright[stored] ?: byColor[stored])?.tint
+    /** B3: the split-bar ramp (SHADES "seg" in PWFoodLayoutsL2), main colour first, from the B2 colours. */
+    private val seg = mapOf(
+        0xFF09A48F to listOf(0xFF09A48F, 0xFF7EC2B3, 0xFFADDAD0, 0xFFD5F0EA), 0xFF9F5AC7 to listOf(0xFF9F5AC7, 0xFFB88FD3, 0xFFCEB2E1, 0xFFE2D1EE),
+        0xFF7D6A4E to listOf(0xFF7D6A4E, 0xFF9B8F7D, 0xFFB4AB9F, 0xFFCAC5BD), 0xFF527CF8 to listOf(0xFF527CF8, 0xFF89A9F6, 0xFFB0C7FD, 0xFFD5E2FF),
+        0xFFDE6389 to listOf(0xFFDE6389, 0xFFED9DB1, 0xFFFBC3D0, 0xFFFEE8ED), 0xFF885810 to listOf(0xFF885810, 0xFF9F805C, 0xFFB49E85, 0xFFC6B9A9),
+        0xFF1D81A3 to listOf(0xFF1D81A3, 0xFF70A2B8, 0xFF9ABCCB, 0xFFBED3DD), 0xFF55A54A to listOf(0xFF55A54A, 0xFF8DC184, 0xFFB5D8AE, 0xFFD9EDD5),
+    )
+    fun segShades(stored: Long): List<Long>? = seg[display(stored)]
+
     /** Darker shade for coloured text. */
     fun text(stored: Long): Long = (legacyToBright[stored] ?: byColor[stored])?.text ?: stored
 }

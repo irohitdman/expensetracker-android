@@ -2,6 +2,7 @@ package app.expenseslog.ui.activity
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import app.expenseslog.ui.l2.searchShared
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -10,6 +11,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DateRangePicker
@@ -106,13 +108,19 @@ fun SearchScreen(txns: List<TransactionEntity>, pendingCount: Int, today: LocalD
         item {
             Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 14.dp, end = 22.dp, top = 22.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onBack), contentAlignment = Alignment.Center) { Icon(app.expenseslog.ui.l2.L2I.back, "Back", tint = C.ink, modifier = Modifier.size(20.dp)) }
-                Row(Modifier.weight(1f).height(48.dp).clip(CircleShape).background(Color(0xFFF1F2F4)).padding(start = 16.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                var searchFocused by remember { mutableStateOf(false) }
+                // E6 tone: #EAECEF at rest, #DFE2E7 while typing, no outline, orange caret; the placeholder fades.
+                val sBg by androidx.compose.animation.animateColorAsState(if (searchFocused) app.expenseslog.ui.l2.Tone.focused else app.expenseslog.ui.l2.Tone.rest, androidx.compose.animation.core.tween(150), label = "sb")
+                Row(Modifier.weight(1f).searchShared().height(48.dp).clip(CircleShape).background(sBg).padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(L.Search, null, tint = T635, modifier = Modifier.size(18.dp))
                     Box(Modifier.weight(1f)) {
-                        if (query.isEmpty()) T("Search spends", 16, 400, Color(0xFF8E95A2), maxLines = 1)
-                        BasicTextField(query, { query = it }, singleLine = true, textStyle = TextStyle(fontFamily = Geist, fontSize = 16.sp, color = C.ink), cursorBrush = SolidColor(C.orange), modifier = Modifier.fillMaxWidth().focusRequester(focus))
+                        if (query.isEmpty()) T("Search spends", 16, 400, Color(0xFF8E95A2).copy(alpha = if (searchFocused) .6f else 1f), maxLines = 1)
+                        BasicTextField(query, { query = it }, singleLine = true, textStyle = TextStyle(fontFamily = Geist, fontSize = 16.sp, color = C.ink), cursorBrush = SolidColor(C.orange), modifier = Modifier.fillMaxWidth().focusRequester(focus).onFocusChanged { searchFocused = it.isFocused },
+                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search))
                     }
-                    if (query.isNotEmpty()) Box(Modifier.size(28.dp).clip(CircleShape).background(Color(0xFFE1E4E9)).clickable { query = "" }, contentAlignment = Alignment.Center) { Icon(L.Close, "Clear search", tint = C.ink, modifier = Modifier.size(14.dp)) }
+                    if (query.isNotEmpty()) Box(Modifier.size(44.dp).clip(CircleShape).clickable { query = "" }, contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(24.dp).clip(CircleShape).background(app.expenseslog.ui.l2.Tone.clear), contentAlignment = Alignment.Center) { Icon(app.expenseslog.ui.l2.L2I.close, "Clear search", tint = Color.White, modifier = Modifier.size(12.dp)) }
+                    }
                 }
                 Round(L.ListFilter, "Filters", filters.any) { sheet = true }
             }
@@ -199,7 +207,7 @@ private fun Row_(t: TransactionEntity, meta: String, q: String, divider: Boolean
     Column(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
         Row(Modifier.fillMaxWidth().padding(vertical = 11.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (t.isCredit && !dim) IconDisc(L.CallReceived, Color(0xFFDCF3E5), C.credit, 38, 18, 12)
-            else Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(app.expenseslog.ui.kit.catSoft(t.categoryKey)), contentAlignment = Alignment.Center) { Icon(app.expenseslog.ui.kit.iconVector(Catalog.icon(t.categoryKey)), null, tint = app.expenseslog.ui.kit.catColor(t.categoryKey), modifier = Modifier.size(18.dp)) }
+            else Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(app.expenseslog.ui.kit.catSoft(t.categoryKey)), contentAlignment = Alignment.Center) { Icon(app.expenseslog.ui.kit.iconVector(Catalog.icon(t.categoryKey)), null, tint = app.expenseslog.ui.kit.catInk(t.categoryKey), modifier = Modifier.size(18.dp)) }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(highlight(Ledger.title(t), q), style = TextStyle(fontFamily = Geist, fontSize = 15.sp, fontWeight = FontWeight(500), color = if (dim) C.t3 else C.ink), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -257,19 +265,16 @@ private fun FilterSheet(all: List<TransactionEntity>, searched: List<Transaction
                 Fc("Last month", L.CalendarToday, C.ink, range == lastM) { setRange(lastM) }
                 Fc("Last 3 months", L.CalendarToday, C.ink, range == last3) { setRange(last3) }
                 val custom = f.from != null && range != thisM && range != lastM && range != last3
-                Fc(if (custom) Dates.dayMonth(f.from!!) + " – " + Dates.dayMonth(f.to ?: f.from!!) else "Pick dates", L.CalendarToday, C.ink, custom) { picking = true }
+                Fc(if (custom) app.expenseslog.ui.spending.rangeText(f.from!!, f.to ?: f.from!!, today) else "Pick dates", L.CalendarToday, C.ink, custom) { picking = true }
             }
         }
         CButton(if (q.isEmpty()) "Show $n transaction" + (if (n == 1) "" else "s") else "Show $n of ${searched.size} result" + if (searched.size == 1) "" else "s") { onApply(f) }
     } } }
-    if (picking) {
-        val st = rememberDateRangePickerState(f.from?.atStartOfDay()?.toInstant(ZoneOffset.UTC)?.toEpochMilli(), f.to?.atStartOfDay()?.toInstant(ZoneOffset.UTC)?.toEpochMilli())
-        fun d(m: Long?) = m?.let { Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate() }
-        DatePickerDialog(onDismissRequest = { picking = false }, confirmButton = { TextButton({ val a = d(st.selectedStartDateMillis); f = f.copy(from = a, to = d(st.selectedEndDateMillis) ?: a); picking = false }) { Text("Show", color = C.ink) } }) { DateRangePicker(st, Modifier.height(480.dp)) }
-    }
+    // The same Pick dates sheet as Spending (8.2), not Android's date dialog.
+    if (picking) app.expenseslog.ui.spending.DatePickerSheet(f.from ?: today.withDayOfMonth(1), f.to ?: today, today, remember(all) { all.minOfOrNull { Ledger.day(it) } }, { picking = false }) { a, b -> f = f.copy(from = a, to = b); picking = false }
 }
 
-private fun incomeIcon(name: String): ImageVector = when (name) { "Salary" -> modeIconVector("banknote"); "Refund" -> modeIconVector("repeat"); "Gift" -> modeIconVector("gift"); "Interest" -> modeIconVector("coins"); "Sold" -> iconVector("tag"); else -> L.MoreHoriz }
+private fun incomeIcon(name: String): ImageVector = when (name) { "Salary" -> modeIconVector("banknote"); "Refund", "Cashback" -> modeIconVector("repeat"); "Gift" -> modeIconVector("gift"); "Interest" -> modeIconVector("coins"); "Sold" -> iconVector("tag"); else -> L.MoreHoriz }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable private fun Group(title: String, note: String?, content: @Composable () -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -279,6 +284,6 @@ private fun incomeIcon(name: String): ImageVector = when (name) { "Salary" -> mo
 
 /** Picked chips turn dark, with no tick. */
 @Composable private fun Fc(label: String, icon: ImageVector, tint: Color, on: Boolean, onClick: () -> Unit) =
-    Row(Modifier.height(38.dp).clip(CircleShape).background(if (on) C.ink else C.white).then(if (on) Modifier else Modifier.border(1.dp, C.ring, CircleShape)).clickable(onClick = onClick).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(Modifier.height(38.dp).clip(CircleShape).background(if (on) C.ink else C.line2).clickable(onClick = onClick).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Icon(icon, null, tint = if (on) C.white else tint, modifier = Modifier.size(16.dp)); T(label, 14, 500, if (on) C.white else C.ink, maxLines = 1)
     }

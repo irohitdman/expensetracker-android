@@ -4,6 +4,7 @@ import app.expenseslog.ui.settings.ReminderTimeSheet
 import app.expenseslog.ui.onboarding.LockChoiceL2
 import app.expenseslog.ui.onboarding.CategoriesL2
 import app.expenseslog.ui.onboarding.ImportL2
+import app.expenseslog.ui.onboarding.UnsureL2
 import app.expenseslog.ui.onboarding.NotificationsL2
 import app.expenseslog.ui.onboarding.ExplainerL2
 import app.expenseslog.ui.onboarding.ManualL2
@@ -41,6 +42,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -109,6 +112,8 @@ import app.expenseslog.ui.kit.TopBar
 import app.expenseslog.ui.kit.VGap
 import app.expenseslog.ui.onboarding.ImportState
 import app.expenseslog.ui.onboarding.PinPad
+import app.expenseslog.ui.onboarding.OnbBar
+import app.expenseslog.ui.budgets.BudgetRequest
 import app.expenseslog.ui.settings.LegalScreen
 import app.expenseslog.ui.payment.PaymentModesScreen
 import androidx.compose.foundation.layout.Spacer
@@ -119,7 +124,15 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import app.expenseslog.ui.l2.L2
+import app.expenseslog.ui.l2.LocalShared
+import app.expenseslog.ui.onboarding.LocalOnbAnim
+import app.expenseslog.ui.onboarding.OnbAnim
+import androidx.compose.animation.togetherWith
+import app.expenseslog.ui.l2.LocalNavScope
 import app.expenseslog.ui.l2.FanSplash
 import androidx.compose.ui.unit.em
 import app.expenseslog.ui.onboarding.LocalOnbProgress
@@ -140,6 +153,7 @@ import app.expenseslog.ui.theme.K
 import app.expenseslog.ui.home.HomeScreen
 import app.expenseslog.ui.home.HomeIntro
 import app.expenseslog.ui.kit.AppToast
+import app.expenseslog.ui.settings.rulesLabel as settingsRulesLabel
 import app.expenseslog.ui.Ledger
 import app.expenseslog.ui.data.OnbBackupScreen
 import app.expenseslog.ui.data.OnbRestoreScreen
@@ -166,6 +180,10 @@ class MainActivity : FragmentActivity() {
     /** From a budget alert or the backup reminder (Flow 5). */
     val openRoute = MutableStateFlow<String?>(null)
     private val showWordmark = MutableStateFlow(false)
+    /** The system splash has gone (its exit listener ran), so the overlay's half can start. */
+    private val splashLifted = MutableStateFlow(false)
+    /** The whole splash, overlay included, has finished: only then may the fingerprint prompt come up (P2). */
+    val overlayDone = MutableStateFlow(false)
 
     /** App lock: locked at start, and again after 1 minute in the background. */
     val locked = MutableStateFlow(true)
@@ -174,14 +192,19 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
-        // Kharcha "Fan" splash (1.1): the system splash fans the ring's slices into place (900 ms), then
-        // SplashOverlay holds the ring in the same place, fades the wordmark in and plays the exit.
+        // Kharcha "Fan" splash (1.1, dark for everyone). The system splash fans the ring's slices
+        // into place (900 ms) and is never held longer than that, whatever the data is doing (P1). When it
+        // lifts, SplashOverlay takes over from that exact moment with the same frame underneath: the
+        // wordmark fades in (450 ms), holds, then the ring shrinks to 0.82 and fades to reveal the app.
         val animationsOff = android.provider.Settings.Global.getFloat(contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
         val popEndsAt = SystemClock.uptimeMillis() + if (animationsOff || savedInstanceState != null) 0 else SplashFanMs
-        splash.setKeepOnScreenCondition { !vm.ready.value || SystemClock.uptimeMillis() < popEndsAt }
-        splash.setOnExitAnimationListener { provider -> provider.remove() }
+        splash.setKeepOnScreenCondition { SystemClock.uptimeMillis() < popEndsAt }
+        splash.setOnExitAnimationListener { provider -> provider.remove(); splashLifted.value = true }
         showWordmark.value = savedInstanceState == null
+        if (!showWordmark.value) { overlayDone.value = true; HomeIntro.splashGone.value = true }
         enableEdgeToEdge()
+        // Some launches (no system splash at all) never call the exit listener: don't wait on it forever.
+        window.decorView.postDelayed({ splashLifted.value = true }, SplashFanMs + 900)
         handleIntent(intent)
         setContent {
             KharchaTheme {
@@ -189,8 +212,11 @@ class MainActivity : FragmentActivity() {
                     SheetHost { AppRoot(this@MainActivity, vm, openTxn) }
                     ToastHost(Modifier.align(Alignment.BottomCenter))
                     val word by showWordmark.collectAsState()
-                    if (word) SplashOverlay(animate = !animationsOff) { showWordmark.value = false }
-                    LaunchedEffect(word) { if (!word) HomeIntro.splashGone.value = true }
+                    val lifted by splashLifted.collectAsState()
+                    val ready by vm.ready.collectAsState()
+                    LaunchedEffect(word) { androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).run { isAppearanceLightStatusBars = !word; isAppearanceLightNavigationBars = !word } }
+                    if (word) SplashOverlay(animate = !animationsOff, lifted = lifted, ready = ready) { showWordmark.value = false }
+                    LaunchedEffect(word) { if (!word) { HomeIntro.splashGone.value = true; overlayDone.value = true } }
                 }
             }
         }
@@ -226,20 +252,39 @@ class MainActivity : FragmentActivity() {
     fun fingerprintAvailable() =
         BiometricManager.from(this).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) == BiometricManager.BIOMETRIC_SUCCESS
 
-    fun askFingerprint(onPin: () -> Unit = {}, onCancel: () -> Unit = {}, onSuccess: () -> Unit) {
-        if (!fingerprintAvailable()) return
+    /** True while Android's fingerprint prompt is up, so nothing asks twice and the drawn sheet stays still (P2). */
+    val promptUp = MutableStateFlow(false)
+
+    /**
+     * Android's fingerprint prompt (P2). Every error code is handled: Use PIN, lockout and "no fingerprint
+     * on this phone any more" go to the PIN; Back or a tap outside leave the drawn sheet; a cancel that
+     * Android makes itself (the activity paused under it, another prompt) asks once more, then waits for a tap.
+     * A wrong finger is shown by Android's own prompt, which stays up for another try.
+     */
+    fun askFingerprint(onPin: () -> Unit = {}, onCancel: () -> Unit = {}, retried: Boolean = false, onSuccess: () -> Unit) {
+        if (!fingerprintAvailable()) { onPin(); return }
+        if (promptUp.value) return
+        promptUp.value = true
         val prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this), object : BiometricPrompt.AuthenticationCallback() {
-            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = onSuccess()
+            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) { promptUp.value = false; onSuccess() }
             override fun onAuthenticationError(code: Int, msg: CharSequence) {
+                promptUp.value = false
                 when (code) {
-                    BiometricPrompt.ERROR_NEGATIVE_BUTTON, BiometricPrompt.ERROR_LOCKOUT, BiometricPrompt.ERROR_LOCKOUT_PERMANENT -> onPin()
-                    BiometricPrompt.ERROR_USER_CANCELED -> onCancel()
+                    BiometricPrompt.ERROR_NEGATIVE_BUTTON -> onPin()
+                    BiometricPrompt.ERROR_LOCKOUT, BiometricPrompt.ERROR_LOCKOUT_PERMANENT -> { AppToast.show("Too many tries. Use your PIN.", long = true); onPin() }
+                    BiometricPrompt.ERROR_NO_BIOMETRICS, BiometricPrompt.ERROR_HW_NOT_PRESENT, BiometricPrompt.ERROR_HW_UNAVAILABLE,
+                    BiometricPrompt.ERROR_NO_DEVICE_CREDENTIAL, BiometricPrompt.ERROR_SECURITY_UPDATE_REQUIRED -> onPin()
+                    BiometricPrompt.ERROR_CANCELED ->
+                        if (!retried && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))
+                            window.decorView.postDelayed({ if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) askFingerprint(onPin, onCancel, true, onSuccess) }, 350)
+                        else onCancel()
+                    else -> onCancel() // Back, timeout, tap outside: the drawn sheet waits for a tap.
                 }
             }
         })
         prompt.authenticate(
-            BiometricPrompt.PromptInfo.Builder().setTitle("Unlock Kharcha").setSubtitle("Touch the fingerprint sensor").setNegativeButtonText("Use PIN")
-                .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK).build()
+            BiometricPrompt.PromptInfo.Builder().setTitle("Unlock Kharcha").setSubtitle("Use your fingerprint").setNegativeButtonText("Use PIN")
+                .setConfirmationRequired(false).setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK).build()
         )
     }
 
@@ -262,12 +307,12 @@ private const val SplashFanMs = 900L
  * Second half of the Fan splash (1.1 / 1.1b): picks up from the system splash with the ring in place,
  * fades the Kharcha wordmark in at the bottom, holds, then the ring shrinks to 0.82 and fades with the
  * wordmark to reveal the app. Below Android 12 the system splash is static, so the fan plays here.
- * Light phones get the white splash (Rohit, 30 Nov); dark mode keeps the ink one.
+ * Dark for everyone (1.1, 10 Dec). Nothing here starts until Android's splash has lifted (P1).
  * With 'Remove animations' on it shows the final frame briefly.
  */
 @Composable
-private fun SplashOverlay(animate: Boolean, onDone: () -> Unit) {
-    val dark = androidx.compose.foundation.isSystemInDarkTheme()
+private fun SplashOverlay(animate: Boolean, lifted: Boolean, ready: Boolean, onDone: () -> Unit) {
+    val dark = true // 1.1: the dark splash for everyone (Rohit, 10 Dec; replaces B9).
     val fanHere = animate && Build.VERSION.SDK_INT < 31
     val fan = remember { androidx.compose.animation.core.Animatable(if (fanHere) 0f else 1f) }
     val ring = remember { androidx.compose.animation.core.Animatable(if (fanHere) .85f else 1f) }
@@ -275,7 +320,11 @@ private fun SplashOverlay(animate: Boolean, onDone: () -> Unit) {
     val out = remember { androidx.compose.animation.core.Animatable(1f) }
     val page = remember { androidx.compose.animation.core.Animatable(1f) }
     val sliceIn = remember { androidx.compose.animation.core.Animatable(if (Build.VERSION.SDK_INT < 31 && animate) 0f else 1f) }
+    val liftedNow by androidx.compose.runtime.rememberUpdatedState(lifted)
+    val readyNow by androidx.compose.runtime.rememberUpdatedState(ready)
     LaunchedEffect(Unit) {
+        // Nothing plays while Android's splash is still on top: it would run out of sight (P1).
+        androidx.compose.runtime.snapshotFlow { liftedNow }.first { it }
         if (animate) {
             if (fanHere) {
                 launch { sliceIn.animateTo(1f, tween(270)) }
@@ -285,12 +334,14 @@ private fun SplashOverlay(animate: Boolean, onDone: () -> Unit) {
             }
             word.animateTo(1f, tween(450, easing = androidx.compose.animation.core.LinearOutSlowInEasing))
             kotlinx.coroutines.delay(450)
+            // A slow first load may hold the wordmark a little longer, never more than 1.2 s.
+            kotlinx.coroutines.withTimeoutOrNull(1200) { androidx.compose.runtime.snapshotFlow { readyNow }.first { it } }
             HomeIntro.splashGone.value = true
             launch { ring.animateTo(.82f, tween(260, easing = FastOutSlowInEasing)) }
             out.animateTo(0f, tween(260))
             page.animateTo(0f, tween(200))
         } else {
-            kotlinx.coroutines.delay(600)
+            kotlinx.coroutines.delay(400)
         }
         onDone()
     }
@@ -326,6 +377,7 @@ internal object R2 {
     const val BUDGETS = "budgets"
     const val EXPORT = "export"
     const val BACKUP = "backup"
+    const val APP_LOCK = "applock"
     fun activity(search: Boolean = false, mode: String? = null) = "activity?search=$search" + (mode?.let { "&mode=$it" } ?: "")
     fun txn(id: Long, cat: Boolean = false) = "txn/$id?cat=$cat"
     fun add(day: LocalDate) = "add?day=$day"
@@ -377,33 +429,47 @@ private fun AppRoot(activity: MainActivity, vm: KharchaViewModel, openTxn: Mutab
     val back by nav.currentBackStackEntryAsState()
     val route = back?.destination?.route
     val tab = route in tabRoutes
+    androidx.compose.runtime.SideEffect { AppToast.navShown.value = tab }
     val manual = app.prefs.manualMode
     val pad = PaddingValues(bottom = 0.dp)
 
     val slide = tween<androidx.compose.ui.unit.IntOffset>(ScreenSlideMs, easing = FastOutSlowInEasing)
+    // E0: at the root, Back is ours too, so Android's back-to-home preview (it shrinks the window) never plays.
+    androidx.activity.compose.BackHandler(enabled = back != null && nav.previousBackStackEntry == null) { activity.moveTaskToBack(true) }
+    @OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
+    androidx.compose.animation.SharedTransitionLayout { val sharedScope = this
+    androidx.compose.runtime.CompositionLocalProvider(LocalShared provides sharedScope) {
     Box(Modifier.fillMaxSize().background(K.ground)) {
         NavHost(
             nav, startDestination = R2.TODAY,
-            enterTransition = { if (isTabSwitch()) fadeIn(tween(160)) else slideInHorizontally(slide) { it } },
-            exitTransition = { if (isTabSwitch()) fadeOut(tween(120)) else slideOutHorizontally(slide) { -it } },
-            popEnterTransition = { if (isTabSwitch()) fadeIn(tween(160)) else slideInHorizontally(slide) { -it } },
-            popExitTransition = { if (isTabSwitch()) fadeOut(tween(120)) else slideOutHorizontally(slide) { it } },
+            // A4: 400 ms; the screen underneath slides 30%, so predictive back shows it waiting behind.
+            // Add rises from the bottom and drops back down. B4: tabs slide left or right by direction.
+            enterTransition = { when { isTabSwitch() -> tabIn(); targetState.destination.route == R2.ADD -> slideInVertically(slide) { it }; else -> slideInHorizontally(slide) { it } } },
+            exitTransition = { when { isTabSwitch() -> tabOut(); targetState.destination.route == R2.ADD -> fadeOut(tween(400, 200), .999f); else -> slideOutHorizontally(slide) { -it * 3 / 10 } } },
+            popEnterTransition = { when { isTabSwitch() -> tabIn(); initialState.destination.route == R2.ADD -> fadeIn(tween(1), 1f); else -> slideInHorizontally(slide) { -it * 3 / 10 } } },
+            popExitTransition = { when { isTabSwitch() -> tabOut(); initialState.destination.route == R2.ADD -> slideOutVertically(slide) { it }; else -> slideOutHorizontally(slide) { it } } },
+            // E0 (standing rule): never scale on back. The library's default predictive pop scales the page
+            // down; ours only moves it sideways with the finger while the page below slides in from 30%.
+            predictivePopEnterTransition = { _ -> if (initialState.destination.route == R2.ADD) fadeIn(tween(1), 1f) else slideInHorizontally(slide) { -it * 3 / 10 } },
+            predictivePopExitTransition = { _ -> if (initialState.destination.route == R2.ADD) slideOutVertically(slide) { it } else slideOutHorizontally(slide) { it } },
         ) {
-            composable(R2.TODAY) {
+            composable(R2.TODAY) { androidx.compose.runtime.CompositionLocalProvider(LocalNavScope provides this) {
                 val ready by vm.ready.collectAsState()
+                val imports by WorkManager.getInstance(context).getWorkInfosForUniqueWorkLiveDataCompat(BackfillWorker.NAME)
                 HomeScreen(txns, pending, today, ready, manual, budgets,
                     onOpenTxn = { nav.navigate(R2.txn(it)) }, onSearch = { nav.navigate(R2.SEARCH) }, onToCheck = { nav.navigate(R2.REVIEW) },
                     onAdd = { nav.navigate(R2.add(today)) },
                     onMonth = { SpendingRequest.month = it; nav.tab(R2.SPENDING) },
-                    onBudgets = { nav.tab(R2.BUDGETS) }, onSwitchToSms = { nav.navigate(R2.SMS) })
-            }
+                    onBudgets = { nav.tab(R2.BUDGETS) }, onSetBudget = { BudgetRequest.setOverall = true; nav.tab(R2.BUDGETS) },
+                    importDone = imports?.let { l -> l.none { !it.state.isFinished } } != false && app.prefs.backfillDone)
+            } }
             composable(R2.SPENDING) {
                 SpendingFlow(vm, txns, today, onSearch = { nav.navigate(R2.SEARCH) }, onOpenTxn = { nav.navigate(R2.txn(it)) },
                     onCategory = { k, a, b -> nav.navigate("catrange/$k/$a/$b") }, onAdd = { nav.navigate(R2.add(it)) })
             }
-            composable(R2.SEARCH) {
+            composable(R2.SEARCH, enterTransition = { fadeIn(tween(300, 100)) }, popExitTransition = { fadeOut(tween(200)) }) { androidx.compose.runtime.CompositionLocalProvider(LocalNavScope provides this) {
                 SearchScreen(txns, if (manual) 0 else pending.size, today, null, onBack = { nav.popBackStack() }, onOpenTxn = { nav.navigate(R2.txn(it)) }, onToCheck = { nav.navigate(R2.REVIEW) }, onAdd = { nav.navigate(R2.add(today)) })
-            }
+            } }
             composable(R2.ACTIVITY, arguments = listOf(navArgument("search") { type = NavType.BoolType; defaultValue = false },
                 navArgument("mode") { type = NavType.StringType; nullable = true; defaultValue = null })) { e ->
                 SearchScreen(txns, if (manual) 0 else pending.size, today, e.arguments?.getString("mode"), onBack = { nav.popBackStack() }, onOpenTxn = { nav.navigate(R2.txn(it)) }, onToCheck = { nav.navigate(R2.REVIEW) }, onAdd = { nav.navigate(R2.add(today)) })
@@ -413,7 +479,6 @@ private fun AppRoot(activity: MainActivity, vm: KharchaViewModel, openTxn: Mutab
                 val instruments by vm.instruments.collectAsState()
                 val custom by vm.paymentModes.collectAsState()
                 val newSpendsLabel = if (app.prefs.askMode == "UNSURE") "Ask only when unsure" else "Ask for every spend"
-                var setPinFor by remember { mutableStateOf<Boolean?>(null) }
                 var dailyReminder by remember { mutableStateOf(app.prefs.dailyReminder) }
                 val scope = androidx.compose.runtime.rememberCoroutineScope()
                 SettingsState(hasSms(), app.prefs.backfillMonths, instruments.map { it.bank }.distinct().size, newSpendsLabel,
@@ -422,7 +487,7 @@ private fun AppRoot(activity: MainActivity, vm: KharchaViewModel, openTxn: Mutab
                     st, Catalog.expense().size, Catalog.expense().sumOf { Catalog.subs(it.key).size }, rules.size, pad,
                     onCategories = { nav.navigate(R2.CATEGORIES) }, onRules = { nav.navigate(R2.RULES) }, onSms = { nav.navigate(R2.SMS) },
                     onAlerts = { nav.navigate(R2.NEW_SPENDS) },
-                    onLock = { on -> if (on) setPinFor = activity.fingerprintAvailable() else { app.prefs.lockMode = "NONE"; lockMode = "NONE" } },
+                    onLock = { nav.navigate(R2.APP_LOCK) },
                     onYourData = { nav.navigate(R2.DATA) },
                     budgetLabel = Budgets.forMonth(budgets, java.time.YearMonth.now()).let { cur ->
                         val o = cur.firstOrNull { it.category == BudgetEntity.OVERALL }; val n = cur.count { it.category != BudgetEntity.OVERALL }
@@ -439,10 +504,8 @@ private fun AppRoot(activity: MainActivity, vm: KharchaViewModel, openTxn: Mutab
                     onLegal = { nav.navigate("legal/$it") },
                     onDeleteAll = { scope.launch { Tracking.deleteAll(context) } },
                     onImport = { nav.navigate(R2.IMPORT) },
+                    rulesLabel = settingsRulesLabel(rules),
                 )
-                }
-                setPinFor?.let { fp ->
-                    SetPin(onDone = { pin -> app.prefs.setPin(pin); app.prefs.lockMode = if (fp) "FINGERPRINT" else "PIN"; lockMode = app.prefs.lockMode; setPinFor = null })
                 }
             }
             composable(R2.TXN, arguments = listOf(navArgument("id") { type = NavType.LongType }, navArgument("cat") { type = NavType.BoolType; defaultValue = false })) { e ->
@@ -463,14 +526,15 @@ private fun AppRoot(activity: MainActivity, vm: KharchaViewModel, openTxn: Mutab
             }
             composable(R2.CATEGORIES) { CategoriesScreen(vm, onBack = { nav.popBackStack() }, onOpen = { nav.navigate("catedit/$it") }) }
             composable(R2.CAT_EDIT) { e -> CategoryEditScreen(vm, e.arguments!!.getString("key")!!) { nav.popBackStack() } }
+            composable(R2.APP_LOCK) { AppLockScreen(activity, lockMode, onMode = { app.prefs.lockMode = it; lockMode = it }) { nav.popBackStack() } }
             composable(R2.RULES) { val rules by vm.rules.collectAsState(); RulesScreen(vm, rules) { nav.popBackStack() } }
             composable(R2.SMS) { SmsTrackingScreen(::hasSms, app.prefs.backfillMonths.toString() + " months imported", onBack = { nav.popBackStack() }, onManualHome = { nav.tab(R2.TODAY) }) }
             composable(R2.PAYMENT_MODES) { PaymentModesScreen(vm) { nav.popBackStack() } }
             composable(R2.LEGAL) { e ->
                 when (e.arguments?.getString("page")) {
-                    "terms" -> LegalScreen("Terms of use", "terms.html") { nav.popBackStack() }
-                    "delete" -> LegalScreen("Delete your data", "delete-data.html") { nav.popBackStack() }
-                    else -> LegalScreen("Privacy policy", "privacy.html") { nav.popBackStack() }
+                    "terms" -> LegalScreen("terms.html") { nav.popBackStack() }
+                    "delete" -> LegalScreen("delete-data.html") { nav.popBackStack() }
+                    else -> LegalScreen("privacy.html") { nav.popBackStack() }
                 }
             }
             composable(R2.DATA) { YourDataScreen { nav.popBackStack() } }
@@ -494,6 +558,7 @@ private fun AppRoot(activity: MainActivity, vm: KharchaViewModel, openTxn: Mutab
             exit = androidx.compose.animation.slideOutVertically(slide) { it },
         ) { FloatingNav(route, Modifier, onTab = { nav.tab(it) }, onAdd = { nav.navigate(R2.add(today)) }) }
     }
+    } }
 }
 
 private val tabRoutes = setOf(R2.TODAY, R2.SPENDING, R2.BUDGETS, R2.SETTINGS)
@@ -501,54 +566,83 @@ private val tabRoutes = setOf(R2.TODAY, R2.SPENDING, R2.BUDGETS, R2.SETTINGS)
 private fun androidx.compose.animation.AnimatedContentTransitionScope<androidx.navigation.NavBackStackEntry>.isTabSwitch() =
     initialState.destination.route in tabRoutes && targetState.destination.route in tabRoutes
 
+private val tabOrder = listOf(R2.TODAY, R2.SPENDING, R2.BUDGETS, R2.SETTINGS)
+private fun androidx.compose.animation.AnimatedContentTransitionScope<androidx.navigation.NavBackStackEntry>.tabDir() =
+    if (tabOrder.indexOf(targetState.destination.route) >= tabOrder.indexOf(initialState.destination.route)) 1 else -1
+
+/** B4: the old tab leaves in 120 ms; the new one slides in from its side, from 105 ms over 340 ms. */
+private fun androidx.compose.animation.AnimatedContentTransitionScope<androidx.navigation.NavBackStackEntry>.tabIn(): androidx.compose.animation.EnterTransition {
+    val d = tabDir()
+    return slideInHorizontally(tween(340, 105, androidx.compose.animation.core.CubicBezierEasing(.2f, .8f, .2f, 1f))) { d * it / 6 } + fadeIn(tween(340, 105))
+}
+private fun androidx.compose.animation.AnimatedContentTransitionScope<androidx.navigation.NavBackStackEntry>.tabOut(): androidx.compose.animation.ExitTransition {
+    val d = tabDir()
+    return slideOutHorizontally(tween(120)) { -d * it / 6 } + fadeOut(tween(120))
+}
+
 private fun NavHostController.tab(route: String) = navigate(route) {
     popUpTo(R2.TODAY) { saveState = false }
     launchSingleTop = true
 }
 
 /**
- * Bottom nav, option A "Cream chip" (Rohit, 2026-10-31): a dark floating pill of icon-only tabs; the
- * selected tab sits in a cream circle. Add is the breathing orange circle in the middle.
+ * Bottom nav, option A "Cream chip": a fixed dark pill of icon-only tabs. B4: the cream circle glides to
+ * the new tab (260 ms) instead of jumping. A5: the orange + pulses gently once when Home first appears,
+ * with no loop.
  */
 @Composable
 private fun FloatingNav(route: String?, modifier: Modifier, onTab: (String) -> Unit, onAdd: () -> Unit) {
-    Row(
+    val xs = remember { androidx.compose.runtime.mutableStateMapOf<String, Float>() }
+    val target = xs[route]
+    val glide = remember { androidx.compose.animation.core.Animatable(0f) }
+    var placed by remember { mutableStateOf(false) }
+    LaunchedEffect(target) {
+        if (target == null) return@LaunchedEffect
+        if (!placed) { glide.snapTo(target); placed = true } else glide.animateTo(target, tween(260, easing = androidx.compose.animation.core.CubicBezierEasing(.2f, .8f, .2f, 1f)))
+    }
+    Box(
         modifier.navigationBarsPadding().padding(start = 56.dp, end = 56.dp, bottom = 14.dp).fillMaxWidth().height(68.dp)
             .shadow(24.dp, CircleShape, ambientColor = Color(0x4D161412), spotColor = Color(0x4D161412))
             .clip(CircleShape).background(K.ink).padding(horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        NavItem(L.Home, "Home", route == R2.TODAY) { onTab(R2.TODAY) }
-        NavItem(L.Bars, "Spending", route == R2.SPENDING) { onTab(R2.SPENDING) }
-        BreathingAdd(onAdd)
-        NavItem(L.ChartPie, "Budgets", route == R2.BUDGETS) { onTab(R2.BUDGETS) }
-        NavItem(L.Settings, "Settings", route == R2.SETTINGS) { onTab(R2.SETTINGS) }
+        if (target != null) Box(Modifier.align(Alignment.CenterStart).graphicsLayer { translationX = glide.value }.size(50.dp).clip(CircleShape).background(Color(0xFFF4F1EE)))
+        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            @Composable fun Item(icon: ImageVector, label: String, r: String) =
+                Box(Modifier.onGloballyPositionedX { xs[r] = it }) { NavItem(icon, label, route == r) { onTab(r) } }
+            Item(L.Home, "Home", R2.TODAY)
+            Item(L.Bars, "Spending", R2.SPENDING)
+            PulseOnceAdd(onAdd)
+            Item(L.ChartPie, "Budgets", R2.BUDGETS)
+            Item(L.Settings, "Settings", R2.SETTINGS)
+        }
     }
 }
 
-/**
- * The nav's + button breathes (nav spec): a 2400 ms loop, scale 1.00 → 1.06 → 1.00, with the orange
- * glow growing from 2 to 8 dp at the peak. No halo (Rohit, 2026-10-31).
- * Pressing pauses it at 0.94. Static when system animations are off.
- */
+private fun Modifier.onGloballyPositionedX(onX: (Float) -> Unit) = this.then(Modifier.onPlaced { c -> onX(c.positionInParent().x) })
+
+/** A5: one gentle pulse (scale 1 → 1.08 → 1, glow 2 → 8 dp, 900 ms) the first time Home shows; pressing dips to 0.94. */
 @Composable
-private fun BreathingAdd(onAdd: () -> Unit) {
+private fun PulseOnceAdd(onAdd: () -> Unit) {
     val context = LocalContext.current
     val animate = remember { android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f }
     val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
-    val loop = androidx.compose.animation.core.rememberInfiniteTransition(label = "breath")
-    val t by loop.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(tween(2400, easing = androidx.compose.animation.core.LinearEasing)), label = "t")
-    val live = animate && !pressed
-    // 0 → 1 → 0 across the cycle, eased like FastOutSlowIn.
-    val wave = if (live) FastOutSlowInEasing.transform(if (t < 0.5f) t * 2 else (1 - t) * 2) else 0f
+    val wave = remember { androidx.compose.animation.core.Animatable(0f) }
+    val splashGone by HomeIntro.splashGone
+    LaunchedEffect(splashGone) {
+        if (animate && splashGone && !navPulsed) {
+            navPulsed = true
+            kotlinx.coroutines.delay(700)
+            wave.animateTo(1f, tween(450, easing = FastOutSlowInEasing)); wave.animateTo(0f, tween(450, easing = FastOutSlowInEasing))
+        }
+    }
     val pressScale by androidx.compose.animation.core.animateFloatAsState(if (pressed) 0.94f else 1f, tween(120), label = "press")
-    val scale = pressScale * (1f + 0.06f * wave)
+    val w = wave.value
+    val scale = pressScale * (1f + 0.08f * w)
     Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) {
         Box(
             Modifier.size(56.dp).graphicsLayer { scaleX = scale; scaleY = scale }
-                .shadow((2f + 6f * wave).dp, CircleShape, ambientColor = K.brandOrange.copy(alpha = 0.25f + 0.30f * wave), spotColor = K.brandOrange.copy(alpha = 0.25f + 0.30f * wave))
+                .shadow((2f + 6f * w).dp, CircleShape, ambientColor = K.brandOrange.copy(alpha = 0.25f + 0.30f * w), spotColor = K.brandOrange.copy(alpha = 0.25f + 0.30f * w))
                 .clip(CircleShape).background(K.brandOrange)
                 .clickable(interactionSource = source, indication = null, onClick = onAdd)
                 .semantics { contentDescription = "Add a spend" },
@@ -557,120 +651,156 @@ private fun BreathingAdd(onAdd: () -> Unit) {
     }
 }
 
+/** The + pulses once per app start, not every time Home comes back. */
+private var navPulsed = false
+
 /** The Add plus at stroke 2.2, as in the nav spec. */
 private val lucideAdd by lazy { app.expenseslog.ui.kit.lucide("Add", "M5 12h14", "M12 5v14", stroke = 2.2f) }
 
 @Composable
 private fun NavItem(icon: ImageVector, label: String, selected: Boolean, onClick: () -> Unit) {
-    val bg by androidx.compose.animation.animateColorAsState(if (selected) Color(0xFFF4F1EE) else Color.Transparent, tween(200), label = "navBg")
+    val bg = Color.Transparent // the cream circle is drawn once, behind, and glides (B4)
     val fg by androidx.compose.animation.animateColorAsState(if (selected) K.ink else Color(0xFF8E867F), tween(200), label = "navFg")
     Box(
         Modifier.size(50.dp).clip(CircleShape).background(bg)
-            .selectable(selected = selected, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = onClick),
+            .selectable(selected = selected, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, role = androidx.compose.ui.semantics.Role.Tab, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { Icon(icon, label, tint = fg, modifier = Modifier.size(22.dp)) }
 }
 
-/**
- * 1.2 Unlock with fingerprint: the locked page reuses the Home header and a grey card with blurred-out
- * bars, so it reads as Home waiting behind a lock. Android's own fingerprint prompt sits on top; while it
- * is not up (after Back, or coming back to the app) the same sheet is drawn here, with the sensor
- * circle pulsing (off with Remove animations). Tapping the circle asks again.
- */
+/** 2.8a–c: choose a PIN, type it again; a mismatch starts over. */
 @Composable
-private fun FingerprintLock(ask: () -> Unit, onPin: () -> Unit, onCancel: () -> Unit) {
-    val today = LocalDate.now()
-    val calm = app.expenseslog.ui.l2.animationsOff(LocalContext.current)
-    Box(Modifier.fillMaxSize().background(Color.White)) {
-        app.expenseslog.ui.canvas.CanvasSized { Column(Modifier.fillMaxSize().padding(top = 62.dp, start = 22.dp, end = 22.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    app.expenseslog.ui.canvas.T(today.month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.ENGLISH), 30, 600, L2.ink, ls = -0.03f, lh = 1.1f)
-                    app.expenseslog.ui.canvas.T(today.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, d MMMM", java.util.Locale.ENGLISH)), 14, 400, L2.t3)
-                }
-                app.expenseslog.ui.l2.L2RoundButton(L.Search, "Search your spends", onClick = ask)
-            }
-            Column(Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(32.dp)).background(L2.grey).padding(start = 24.dp, end = 24.dp, top = 40.dp, bottom = 36.dp),
-                horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.size(64.dp).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) { Icon(L.Lock, null, tint = L2.ink, modifier = Modifier.size(28.dp)) }
-                VGap(18.dp)
-                app.expenseslog.ui.canvas.T("Kharcha is locked", 22, 600, L2.ink, ls = -0.02f)
-                VGap(10.dp)
-                app.expenseslog.ui.canvas.T("Your spends stay hidden until you unlock.", 14, 400, L2.t2, align = androidx.compose.ui.text.style.TextAlign.Center, lh = 1.5f, modifier = Modifier.widthIn(max = 260.dp))
-                VGap(24.dp)
-                Row(Modifier.width(220.dp).height(40.dp), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.Bottom) {
-                    listOf(14, 22, 10, 30, 18, 8, 26, 34, 12, 20, 16, 28, 10, 24).forEach { h ->
-                        Box(Modifier.weight(1f).height(h.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(3.dp)).background(L2.handle))
-                    }
-                }
-            }
-        } }
-        // The sheet, as Android draws it (1.2). The system prompt covers it while it is up.
-        Box(Modifier.fillMaxSize().background(Color(0x5214171C)))
-        app.expenseslog.ui.canvas.CanvasSized { Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-            .shadow(24.dp, androidx.compose.foundation.shape.RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp))
-            .clip(androidx.compose.foundation.shape.RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)).background(Color.White)
-            .navigationBarsPadding().padding(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 30.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.size(40.dp, 4.dp).clip(CircleShape).background(L2.handle))
-            VGap(24.dp)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                app.expenseslog.ui.l2.KharchaMark(22.dp); app.expenseslog.ui.canvas.T("Kharcha", 13, 400, L2.t3)
-            }
-            VGap(12.dp)
-            app.expenseslog.ui.canvas.T("Unlock Kharcha", 22, 600, L2.ink, ls = -0.02f)
-            VGap(6.dp)
-            app.expenseslog.ui.canvas.T("Touch the fingerprint sensor", 14, 400, L2.t2)
-            VGap(24.dp)
-            app.expenseslog.ui.l2.PulseCircle(76, animate = !calm, onClick = ask) { Icon(L.Fingerprint, "Unlock with fingerprint", tint = L2.ink, modifier = Modifier.size(36.dp)) }
-            VGap(24.dp)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                app.expenseslog.ui.l2.L2Button("Use PIN", app.expenseslog.ui.l2.L2Btn.GREY, 52, modifier = Modifier.weight(1f), onClick = onPin)
-                app.expenseslog.ui.l2.L2Button("Cancel", app.expenseslog.ui.l2.L2Btn.TEXT, 52, modifier = Modifier.weight(1f), onClick = onCancel)
-            }
-        } }
-    }
-}
-
-@Composable
-private fun SetPin(onDone: (String) -> Unit) {
-    var first by remember { mutableStateOf<String?>(null) }
+private fun SetPinPad(header: (@Composable () -> Unit)?, onDone: (String) -> Unit) {
+    var first by rememberSaveable { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    androidx.compose.ui.window.Dialog(onDismissRequest = {}, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
-        PinPad(if (first == null) "Choose a 4-digit PIN" else "Enter it again", "Just for this app", error, onPin = { pin ->
-            when {
-                first == null -> { first = pin; error = null }
-                first == pin -> onDone(pin)
-                else -> { first = null; error = "PINs didn't match. Choose again." }
+    PinPad(when { error != null -> "PINs didn’t match"; first == null -> "Set a 4-digit PIN"; else -> "Enter it again" }, if (first == null) "You’ll need it each time you open Kharcha." else "The same 4 digits, to be sure.", error, header = header, onPin = { pin ->
+        when {
+            first == null -> { first = pin; error = null }
+            first == pin -> onDone(pin)
+            else -> { first = null; error = "Set your PIN again from the start." }
+        }
+    })
+}
+
+@Composable
+private fun SetPin(onDone: (String) -> Unit) =
+    androidx.compose.ui.window.Dialog(onDismissRequest = {}, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) { SetPinPad(null, onDone) }
+
+/** Asks for the current PIN, with the same growing wait after wrong tries as the lock. */
+@Composable
+private fun CheckPinPad(title: String, header: @Composable () -> Unit, onFingerprint: (() -> Unit)? = null, onOk: () -> Unit) {
+    val prefs = LocalContext.current.app.prefs
+    var error by remember { mutableStateOf<String?>(null) }
+    var shake by remember { mutableIntStateOf(0) }
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    var until by remember { mutableStateOf(prefs.pinWaitUntil) }
+    LaunchedEffect(until) { while (System.currentTimeMillis() < until) { now = System.currentTimeMillis(); kotlinx.coroutines.delay(250) }; now = System.currentTimeMillis() }
+    val left = ((until - now + 999) / 1000).coerceAtLeast(0)
+    PinPad(title, null, error, header = header, onFingerprint = onFingerprint, onPin = { pin ->
+        if (prefs.checkPin(pin)) { prefs.pinFails = 0; prefs.pinWaitUntil = 0; onOk() } else { error = "Wrong PIN. Try again."; shake++; until = wrongPin(prefs); now = System.currentTimeMillis() }
+    }, waitLine = if (left > 0) "%d:%02d".format(left / 60, left % 60) else null, fails = prefs.pinFails, shake = shake)
+}
+
+/** Counts a wrong PIN; returns when the next try is allowed (1.3c). */
+private fun wrongPin(prefs: AppPrefs): Long {
+    val n = prefs.pinFails + 1; prefs.pinFails = n
+    if (n >= 5) prefs.pinWaitUntil = System.currentTimeMillis() + when (n) { 5 -> 30_000L; 6 -> 60_000L; 7 -> 300_000L; else -> 900_000L }
+    return prefs.pinWaitUntil
+}
+
+/** 10.10 App lock: the switch, how it unlocks, and Change PIN. */
+@Composable
+private fun AppLockScreen(activity: MainActivity, mode: String, onMode: (String) -> Unit, onBack: () -> Unit) {
+    val prefs = LocalContext.current.app.prefs
+    val hasFp = activity.fingerprintAvailable()
+    // list, then: set (turning on), off (check before turning off), check and change (Change PIN)
+    var step by rememberSaveable { mutableStateOf("list") }
+    val back: () -> Unit = { if (step == "list") onBack() else step = "list" }
+    androidx.activity.compose.BackHandler(enabled = step != "list") { step = "list" }
+    val head: @Composable () -> Unit = { app.expenseslog.ui.onboarding.OnbBar(null, back, Modifier.fillMaxWidth()) }
+    when (step) {
+        "set" -> SetPinPad(head) { prefs.setPin(it); onMode(if (hasFp) "FINGERPRINT" else "PIN"); step = "list"; AppToast.show("App lock is on") }
+        "off" -> { fun off() { onMode("NONE"); step = "list"; AppToast.show("App lock is off") }
+            CheckPinPad("Enter your PIN", head, onFingerprint = if (mode == "FINGERPRINT" && hasFp) ({ activity.askFingerprint { off() } }) else null) { off() } }
+        "check" -> CheckPinPad("Enter your current PIN", head) { step = "change" }
+        "change" -> SetPinPad(head) { prefs.setPin(it); step = "list"; AppToast.show("PIN changed") }
+        else -> app.expenseslog.ui.canvas.CanvasSized { Column(Modifier.fillMaxSize().background(Color.White).statusBarsPadding().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 30.dp)) {
+            @Composable fun T(t: String, s: Int, w: Int = 400, c: Color = L2.ink, m: Modifier = Modifier) = app.expenseslog.ui.canvas.T(t, s, w, c, lh = if (s < 15) 1.45f else null, modifier = m)
+            val on = mode != "NONE"; val fp = mode == "FINGERPRINT" && hasFp
+            app.expenseslog.ui.l2.L2Header("App lock", if (!on) "Off" else if (fp) "On · fingerprint, falls back to your PIN" else "On · PIN", close = false, onBack = onBack)
+            Spacer(Modifier.height(18.dp))
+            fun toggle() { step = if (on) "off" else "set" }
+            Row(Modifier.fillMaxWidth().clickable { toggle() }.padding(vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) { T("Lock Kharcha", 16, 600); T("Locks again after 1 minute in the background", 13, 400, L2.t3) }
+                app.expenseslog.ui.l2.L2Switch(on) { toggle() }
             }
-        })
+            if (on) {
+                T("Unlock with", 14, 600, L2.t2, Modifier.padding(top = 22.dp, bottom = 10.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (hasFp) app.expenseslog.ui.l2.OptionCard("Fingerprint", "Falls back to your PIN", fp) { if (!fp) activity.askFingerprint { onMode("FINGERPRINT") } }
+                    app.expenseslog.ui.l2.OptionCard("PIN only", "A 4-digit code just for this app", !fp) { onMode("PIN") }
+                }
+                T("PIN", 14, 600, L2.t2, Modifier.padding(top = 26.dp))
+                Row(Modifier.fillMaxWidth().clickable { step = "check" }.padding(vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) { T("Change PIN", 16, 600); T("Asks for your current PIN first", 13, 400, L2.t3) }
+                    Icon(app.expenseslog.ui.l2.L2I.chev, null, tint = L2.t4, modifier = Modifier.size(16.dp))
+                }
+                T("Turning the lock off asks for your PIN or fingerprint first.", 14, 400, L2.t2, Modifier.padding(top = 18.dp))
+            }
+        } }
     }
 }
 
-/** 1.2, 1.3, 1.3b, 1.3c. */
+/**
+ * 1.2, 1.3, 1.3b, 1.3c. The fingerprint prompt is asked for only once the splash and its overlay have
+ * finished, only once each time the lock comes to the front, and never while one is already up (P2).
+ * Unlocking plays A10: the last dot fills, the lock slides down, the ring lifts away, then Home rises.
+ */
 @Composable
 private fun LockGate(activity: MainActivity, lockMode: String, onUnlocked: () -> Unit, onForgot: () -> Unit) {
     val prefs = LocalContext.current.app.prefs
     val fp = lockMode == "FINGERPRINT" && activity.fingerprintAvailable()
-    var usePin by remember { mutableStateOf(!fp) }
     var error by remember { mutableStateOf<String?>(null) }
+    var shake by remember { mutableIntStateOf(0) }
     var forgot by remember { mutableStateOf(false) }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     var until by remember { mutableStateOf(prefs.pinWaitUntil) }
-    fun good() { prefs.pinFails = 0; prefs.pinWaitUntil = 0; onUnlocked() }
-    fun ask() = activity.askFingerprint(onPin = { usePin = true }, onCancel = {}) { good() }
-    // Ask each time the lock comes to the front (first open, and coming back to the app). On start, not
-    // resume: the prompt itself can pause the activity, and Back on it must leave the drawn sheet showing.
-    androidx.lifecycle.compose.LifecycleStartEffect(usePin) { if (fp && !usePin) ask(); onStopOrDispose {} }
-    LaunchedEffect(until) { while (System.currentTimeMillis() < until) { now = System.currentTimeMillis(); kotlinx.coroutines.delay(250) }; now = System.currentTimeMillis() }
-    if (!usePin) { FingerprintLock(ask = ::ask, onPin = { usePin = true }, onCancel = { activity.moveTaskToBack(true) }); return }
-    val left = ((until - now + 999) / 1000).coerceAtLeast(0)
-    PinPad("Enter your PIN", "The 4-digit code for Kharcha", error, onPin = { pin ->
-        if (prefs.checkPin(pin)) good() else {
-            val n = prefs.pinFails + 1; prefs.pinFails = n; error = "Wrong PIN. Try again."
-            if (n >= 5) { val w = when (n) { 5 -> 30_000L; 6 -> 60_000L; 7 -> 300_000L; else -> 900_000L }; until = System.currentTimeMillis() + w; prefs.pinWaitUntil = until; now = System.currentTimeMillis() }
+    val overlayDone by activity.overlayDone.collectAsState()
+    val calm = app.expenseslog.ui.l2.animationsOff(LocalContext.current)
+    val leave = remember { androidx.compose.animation.core.Animatable(0f) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var unlocking by remember { mutableStateOf(false) }
+    fun good(byFinger: Boolean = false) {
+        if (unlocking) return
+        unlocking = true; prefs.pinFails = 0; prefs.pinWaitUntil = 0
+        scope.launch {
+            if (!calm) { if (!byFinger) kotlinx.coroutines.delay(140); leave.animateTo(1f, tween(320, easing = FastOutSlowInEasing)) }
+            onUnlocked()
         }
-    }, onFingerprint = if (fp) ({ usePin = false }) else null, onForgot = { forgot = true },
-        waitLine = if (left > 0) "%d:%02d".format(left / 60, left % 60) else null, fails = prefs.pinFails, mark = true)
+    }
+    // F5: the PIN pad is always the page; Android's prompt comes up over it by itself.
+    fun ask() = activity.askFingerprint { good(byFinger = true) }
+    // Once per trip to the front. A stop while the prompt itself is up doesn't count, so Back on the
+    // prompt leaves the PIN pad instead of asking again straight away.
+    var asked by remember { mutableStateOf(false) }
+    androidx.lifecycle.compose.LifecycleStartEffect(Unit) { onStopOrDispose { if (!activity.promptUp.value) asked = false } }
+    LaunchedEffect(overlayDone, asked) {
+        if (fp && overlayDone && !asked) {
+            activity.lifecycle.currentStateFlow.first { it.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) }
+            kotlinx.coroutines.delay(120) // let the first frame of the lock settle before Android's prompt covers it
+            asked = true; ask()
+        }
+    }
+    LaunchedEffect(until) { while (System.currentTimeMillis() < until) { now = System.currentTimeMillis(); kotlinx.coroutines.delay(250) }; now = System.currentTimeMillis() }
+    // E0: Back on the lock leaves the app with no back-to-home preview.
+    androidx.activity.compose.BackHandler { activity.moveTaskToBack(true) }
+    val left = ((until - now + 999) / 1000).coerceAtLeast(0)
+    PinPad("Enter your PIN", null, error, onPin = { pin ->
+        if (prefs.checkPin(pin)) good() else {
+            error = "Wrong PIN. Try again."; shake++; until = wrongPin(prefs); now = System.currentTimeMillis()
+        }
+    }, onFingerprint = if (fp) ({ ask() }) else null, onForgot = { forgot = true },
+        waitLine = if (left > 0) "%d:%02d".format(left / 60, left % 60) else null, fails = prefs.pinFails, mark = true, shake = shake, leaving = leave.value, hold = unlocking)
     if (forgot) app.expenseslog.ui.kit.KSheet({ forgot = false }) { app.expenseslog.ui.canvas.CanvasSized { Column(Modifier.fillMaxWidth().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         app.expenseslog.ui.canvas.T("Forgot your PIN?", 22, 600, L2.ink, ls = -0.02f)
         app.expenseslog.ui.canvas.T("Unlock with your phone's own screen lock instead. Then Kharcha asks you to set a new PIN.", 15, 400, L2.t2, lh = 1.5f)
@@ -708,25 +838,35 @@ private fun Onboarding(activity: MainActivity, vm: KharchaViewModel, hasSms: () 
     fun finish() { app.prefs.onboardingDone = true; onDone() }
     // Honest step counter (L2 rules): 8 on the SMS path, 6 when adding spends yourself, 7 after SMS is refused.
     val manualPath = app.prefs.manualMode
-    val total = when { denied -> 7; manualPath && step != 1 && step != 11 && step != 2 -> 6; else -> 8 }
+    val total = when { denied -> 7; manualPath && step != 1 && step != 11 && step != 2 && step != 23 -> 6; else -> 8 }
     val progress: Pair<Int, Int>? = when (step) {
-        20 -> 1; 21 -> 2; 1 -> 3; 11 -> 4; 2 -> 5
+        20 -> 1; 21 -> 2; 1 -> 3; 11 -> 4; 2 -> 5; 23 -> 5
         22 -> if (denied) 4 else 3
         40 -> if (denied) 5 else if (total == 6) 4 else 6
         3 -> if (denied) 6 else if (total == 6) 5 else 7
         42 -> if (denied) 7 else if (total == 6) 6 else 8
         else -> null
     }?.let { it to total }
-    val back: (() -> Unit)? = when (step) { 20 -> ({ step = 0 }); 21 -> ({ step = 20 }); 1 -> ({ step = 21 }); 22 -> ({ step = if (denied) 1 else 21 }); 11 -> ({ step = 1 }); 2 -> ({ step = 11 }); 40 -> ({ step = if (manualPath) 22 else 2 }); 3 -> ({ step = 40 }); 42 -> ({ step = 3 }); else -> null }
+    val back: (() -> Unit)? = when (step) { 20 -> ({ step = 0 }); 21 -> ({ step = 20 }); 1 -> ({ step = 21 }); 22 -> ({ step = if (denied) 1 else 21 }); 11 -> ({ step = 1 }); 2 -> ({ step = 11 }); 23 -> ({ step = 2 }); 40 -> ({ step = if (manualPath) 22 else if (vm.pending.value.isNotEmpty()) 23 else 2 }); 3 -> ({ step = 40 }); 42 -> ({ step = 3 }); else -> null }
     androidx.compose.runtime.CompositionLocalProvider(
         LocalOnbProgress provides progress,
         LocalOnbBack provides back,
     ) {
     // Onboarding step ids aren't in visiting order, so direction comes from this list.
-    val stepOrder = listOf(0, 30, 20, 21, 1, 22, 11, 2, 40, 3, 42)
+    val stepOrder = listOf(0, 30, 20, 21, 1, 22, 11, 2, 23, 40, 3, 42)
+    // B5: between two ordinary steps only the middle slides (OnbStep does it); other screens push as before.
+    val stepped = setOf(0, 20, 21, 1, 22, 11, 2, 23, 40, 3)
+    var forward by remember { mutableStateOf(true) }
+    var prevStep by remember { mutableIntStateOf(step) }
+    if (prevStep != step) { forward = stepOrder.indexOf(step) >= stepOrder.indexOf(prevStep); prevStep = step }
+    Box(Modifier.fillMaxSize().background(Color.White)) {
     androidx.compose.animation.AnimatedContent(step, label = "onboarding", transitionSpec = {
-        pushPop(stepOrder.indexOf(targetState) >= stepOrder.indexOf(initialState))
+        val fwd = stepOrder.indexOf(targetState) >= stepOrder.indexOf(initialState)
+        if (initialState in stepped && targetState in stepped)
+            (androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None).apply { if (!fwd) targetContentZIndex = -1f }
+        else pushPop(fwd)
     }) { current ->
+    androidx.compose.runtime.CompositionLocalProvider(LocalOnbAnim provides OnbAnim(this, forward)) {
     when (current) {
         0 -> WelcomeL2(onStart = { step = 20 }, onRestore = { step = 30 })
         30 -> OnbRestoreScreen(onBack = { step = 0 }, onRestored = { step = 1 })
@@ -767,14 +907,21 @@ private fun Onboarding(activity: MainActivity, vm: KharchaViewModel, hasSms: () 
                     accounts = instruments.map { i -> (KharchaViewModel.shortBank(i.bank) + if (i.type.contains("CARD")) " card ••" + i.last4 else " ••" + i.last4) to txns.count { it.instrumentId == i.id } }
                         .sortedByDescending { it.second },
                 ),
-            ) { step = 40 }
+            ) { step = if (vm.pending.value.isNotEmpty()) 23 else 40 }
         }
+        23 -> UnsureL2(vm.pending.collectAsState().value.size.coerceAtLeast(1)) { step = 40 }
         40 -> CategoriesL2(vm) { step = 3 }
         42 -> OnbBackupScreen(onDone = { finish() })
         else -> {
-            LockChoiceL2(activity.fingerprintAvailable(), onTurnOn = { fp -> setPinFor = fp }, onSkip = { step = 42 })
-            setPinFor?.let { fp -> SetPin { pin -> app.prefs.setPin(pin); app.prefs.lockMode = if (fp) "FINGERPRINT" else "PIN"; setPinFor = null; step = 42 } }
+            val fp = setPinFor
+            if (fp == null) LockChoiceL2(activity.fingerprintAvailable(), onTurnOn = { setPinFor = it }, onSkip = { step = 42 })
+            else {
+                androidx.activity.compose.BackHandler { setPinFor = null }
+                SetPinPad({ OnbBar(progress, { setPinFor = null }, Modifier.fillMaxWidth()) }) { pin -> app.prefs.setPin(pin); app.prefs.lockMode = if (fp) "FINGERPRINT" else "PIN"; setPinFor = null; step = 42 }
+            }
         }
+    }
+    }
     }
     }
     }
@@ -795,35 +942,31 @@ private fun SmsTrackingScreen(hasSms: () -> Boolean, monthsBanks: String, onBack
     val C = app.expenseslog.ui.canvas.C; val g = Color(0xFF5A6271)
     var manual by remember { mutableStateOf(prefs.manualMode) }
     var on by remember { mutableStateOf(hasSms()) }
+    val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     var ask by remember { mutableStateOf<Boolean?>(null) } // true = to manual, false = to SMS
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         on = hasSms()
-        if (on) { Tracking.setManual(context, false); manual = false; prefs.backfillDone = false; BackfillWorker.enqueue(context) }
+        if (on) {
+            Tracking.setManual(context, false); manual = false; prefs.backfillDone = false; BackfillWorker.enqueue(context)
+            // C5: SMS spends are approved from notifications, so ask for those now if they aren't allowed yet.
+            if (Build.VERSION.SDK_INT >= 33 && !Notifications.allowed(context)) notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
     @Composable fun T(t: String, s: Int, w: Int = 400, c: Color = C.ink, m: Modifier = Modifier) = app.expenseslog.ui.canvas.T(t, s, w, c, lh = if (s <= 14) 1.45f else null, modifier = m)
-    @Composable fun Radio(sel: Boolean) = Box(Modifier.size(24.dp).clip(CircleShape).background(if (sel) C.ink else C.white).then(if (sel) Modifier else Modifier.border(2.dp, Color(0xFFC5CAD3), CircleShape)), contentAlignment = Alignment.Center) { if (sel) Box(Modifier.size(9.dp).clip(CircleShape).background(C.white)) }
-    Column(Modifier.fillMaxSize().background(C.ground).verticalScroll(rememberScrollState()).statusBarsPadding().padding(top = 8.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) { app.expenseslog.ui.kit.CircleButton(L.KeyboardArrowLeft, "Back", onBack); T("How you add spends", 22, 600) }
-        T(if (manual) "Right now you add spends yourself. SMS access is off." else if (on) "Right now Kharcha reads bank SMS. $monthsBanks." else "SMS access isn’t allowed right now. Pick bank SMS to allow it.", 14, 400, g, Modifier.padding(horizontal = 24.dp))
+    Column(Modifier.fillMaxSize().background(Color.White).statusBarsPadding().verticalScroll(rememberScrollState()).padding(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        app.expenseslog.ui.l2.L2Header("How you add spends", if (manual) "Added by you" else if (on) "From bank SMS · $monthsBanks" else "SMS access isn’t allowed", close = false, onBack = onBack)
+        Spacer(Modifier.height(4.dp))
+        // E1 (board MM-ToManual): outlined option cards with the ring on the left; "Now" marks the current way.
+        T("How spends get into Kharcha", 14, 600, g, Modifier.padding(top = 4.dp, start = 2.dp))
         listOf(false, true).forEach { m ->
             val sel = manual == m && (m || on)
-            val s = androidx.compose.foundation.shape.RoundedCornerShape(24.dp)
-            Column(Modifier.padding(horizontal = 20.dp).fillMaxWidth().clip(s).background(C.white).border(if (sel) 2.dp else 0.dp, if (sel) C.ink else Color.Transparent, s).clickable { if (!sel) ask = m }.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    app.expenseslog.ui.canvas.IconDisc(if (m) L.Pencil else L.Bolt, Color(0xFFF3F4F7), C.ink, 44, 22, 14)
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        T(if (m) "I’ll add spends myself" else "Automatically from bank SMS", 17, 600)
-                        if (!m) Box(Modifier.height(20.dp).clip(CircleShape).background(C.ink).padding(horizontal = 8.dp), contentAlignment = Alignment.Center) { T("Recommended", 11, 600, C.white) }
-                    }
-                    Radio(sel)
-                }
-                T(if (m) "No SMS access at all. You add each spend with the + button, in about five seconds." else "Kharcha reads only bank, card and UPI messages and sorts each spend for you. Your past 6 months fill in too.", 14, 400, g)
-                if (!m) androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("No typing", "OTPs never read", "Stays on your phone").forEach { Box(Modifier.height(28.dp).clip(CircleShape).background(C.line2).padding(horizontal = 10.dp), contentAlignment = Alignment.Center) { T(it, 12, 500) } }
-                }
-            }
+            app.expenseslog.ui.l2.OptionCard(
+                if (m) "I’ll add spends myself" else "Automatically from bank SMS",
+                if (m) "No SMS access at all. You add each spend with the + button, in about five seconds." else "Kharcha reads only bank, card and UPI messages and sorts each spend for you. Your past 6 months fill in too.",
+                sel, tag = if (sel) "Now" else null, chips = if (m) emptyList() else listOf("No typing", "OTPs never read", "Stays on your phone"),
+            ) { if (!sel) ask = m }
         }
-        T("Either way you can always add cash spends with +.", 13, 400, g, Modifier.padding(horizontal = 24.dp))
+        T("Tap the other way to switch. Kharcha asks first. Either way you can always add cash spends with +.", 13, 400, g, Modifier.padding(top = 4.dp, start = 2.dp, end = 2.dp))
     }
     ask?.let { toManual ->
         app.expenseslog.ui.kit.KSheet({ ask = null }) { app.expenseslog.ui.canvas.CanvasSized { Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {

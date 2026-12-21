@@ -1,5 +1,6 @@
 package app.expenseslog.ui.settings
 
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import app.expenseslog.ui.kit.L
@@ -26,6 +27,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -109,63 +111,68 @@ fun SettingsScreen(
     onLegal: (String) -> Unit = {},
     onDeleteAll: () -> Unit = {},
     onImport: () -> Unit = {},
+    rulesLabel: String? = null,
 ) {
     var soon by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     var reminderSheet by remember { mutableStateOf(false) }
-    val reminderLabel = app.expenseslog.ui.settings.timeLabel(LocalContext.current.let { (it.applicationContext as app.expenseslog.ExpensesApp).prefs.reminderMinutes })
-    app.expenseslog.ui.canvas.CanvasSized { LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding) {
+    val appPrefs = (LocalContext.current.applicationContext as app.expenseslog.ExpensesApp).prefs
+    val reminderLabel = app.expenseslog.ui.settings.timeLabel(appPrefs.reminderMinutes)
+    val eveningReminder = appPrefs.eveningReminder
+    // Settings option C (picked 20 Dec): grey #F6F7F9 r20 panels of rows with white circle icons, title and
+    // subtitle, chevrons and hairlines on the text part only. Backup is a row in Your data.
+    val backedUp = backupLabel.startsWith("Last")
+    val lockSub = when (state.lockLabel) { "Fingerprint" -> "Fingerprint, falls back to your PIN"; "PIN" -> "Your PIN"; else -> "Off" }
+    app.expenseslog.ui.canvas.CanvasSized { LazyColumn(Modifier.fillMaxSize().background(Color.White), contentPadding = contentPadding) {
         item {
-            app.expenseslog.ui.canvas.T("Settings", 30, 600, ls = -0.03f, modifier = Modifier.statusBarsPadding().padding(start = 22.dp, top = 22.dp, bottom = 6.dp))
-            if (!manual) Group("Tracking") {
-                SettingRow(app.expenseslog.ui.l2.L2I.msg, "How you add spends", if (state.smsOn) "From bank SMS · ${state.monthsImported} months imported · ${state.banks} bank" + (if (state.banks == 1) "" else "s") else "SMS access not allowed", onClick = onSms)
-                SettingRow(app.expenseslog.ui.l2.L2I.bell, "New spends", state.newSpends + " · reminder at $reminderLabel", divider = false, onClick = onAlerts)
-            }
-            if (manual) Group("Tracking") {
-                SettingRow(L.Pencil, "How you add spends", "Myself · SMS tracking off", onClick = onSms)
-                SettingRow(L.NotificationsNone, "Daily reminder", if (dailyReminder) "$reminderLabel · “Anything to add for today?”" else "Off", divider = false, onClick = { reminderSheet = true }, trailing = { app.expenseslog.ui.canvas.CSwitch(dailyReminder, onDailyReminder) })
-            }
-            Group("Sorting") {
-                SettingRow(L.Restaurant, "Categories", "$categoryCount categories · $subCount subcategories", onClick = onCategories)
-                SettingRow(L.Wallet, "Payment modes", paymentModesLabel, onClick = onPaymentModes)
-                SettingRow(L.Sort, "Rules", if (manual) "Used when you type a name you’ve used before" else "$ruleCount merchants and people", divider = false, onClick = onRules)
-            }
-            Group("Money") { SettingRow(L.ChartPie, "Budgets", budgetLabel, divider = false, onClick = onBudgets) }
-
-            Group("Privacy") {
-                SettingRow(L.Lock, "App lock", state.lockLabel ?: "Off", trailing = { app.expenseslog.ui.canvas.CSwitch(state.lockLabel != null, onLock) })
-                SettingRow(L.Shield, "Your data", if (backupLabel.startsWith("Last") || backupLabel.contains("Drive")) "Everything stays on this phone" else "On this phone only. Google Drive backup is off.", onClick = onYourData)
-                SettingRow(L.Close, "Delete all my data", "Wipes every spend, rule and setting from this phone", divider = false, onClick = { confirmDelete = true })
-            }
-            Group("Your data", if (backupLabel.startsWith("Last") || backupLabel.contains("Drive")) "On this phone, backed up to your Google Drive." else "On this phone only. Google Drive backup is off.") {
-                SettingRow(L.Download, "Export", "Excel, CSV or PDF report", onClick = onExport)
-                SettingRow(L.Upload, "Import", "A Kharcha Excel file, or another app's data", onClick = onImport)
-                SettingRow(L.Cloud, "Google Drive backup", backupLabel, divider = false, onClick = onBackup)
-            }
-            Group("About") {
-                SettingRow(L.PrivacyTip, "Privacy policy", null, onClick = { onLegal("privacy") })
-                SettingRow(L.Description, "Terms of use", null, onClick = { onLegal("terms") })
-                SettingRow(L.Info, "How to delete your data", null, divider = false, onClick = { onLegal("delete") })
-            }
-            Column(Modifier.fillMaxWidth().padding(top = 24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Box(Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(Color.White), contentAlignment = Alignment.Center) { app.expenseslog.ui.l2.KharchaMark(30.dp) }
-                app.expenseslog.ui.canvas.T("Kharcha", 14, 600)
-                app.expenseslog.ui.canvas.T("Version " + app.expenseslog.BuildConfig.VERSION_NAME + " (" + app.expenseslog.BuildConfig.VERSION_CODE + ")", 12, 400, app.expenseslog.ui.canvas.C.t3)
+            Column(Modifier.statusBarsPadding().padding(start = 18.dp, end = 18.dp, top = 22.dp), verticalArrangement = Arrangement.spacedBy(30.dp)) {
+                app.expenseslog.ui.canvas.T("Settings", 30, 600, ls = -0.03f, lh = 1.1f, modifier = Modifier.padding(horizontal = 4.dp))
+                PanelGroup("Tracking") {
+                    PRow(if (manual) SI.manual else SI.sms, "How you add spends",
+                        if (manual) "Added by you · SMS reading is off" else if (state.smsOn) "From bank SMS · ${state.monthsImported} month" + (if (state.monthsImported == 1) "" else "s") + " imported · ${state.banks} bank" + (if (state.banks == 1) "" else "s") else "SMS reading is off", first = true, onClick = onSms)
+                    if (manual) PRow(SI.alarm, "Daily reminder", if (dailyReminder) "Every day at $reminderLabel, if nothing was added" else "Off") { reminderSheet = true }
+                    else PRow(SI.bell, "New spends", (if (state.newSpends.startsWith("Ask only")) "Ask only when unsure" else "Ask each time") + (if (eveningReminder) " · reminder at $reminderLabel" else ""), onClick = onAlerts)
+                }
+                PanelGroup("Sorting") {
+                    PRow(SI.grid, "Categories", "$categoryCount categor" + (if (categoryCount == 1) "y" else "ies") + " · $subCount subcategor" + (if (subCount == 1) "y" else "ies"), first = true, onClick = onCategories)
+                    PRow(SI.wallet, "Payment modes", paymentModesLabel, onClick = onPaymentModes)
+                    PRow(SI.wand, "Rules", rulesLabel ?: ("$ruleCount rule" + if (ruleCount == 1) "" else "s"), onClick = onRules)
+                }
+                PanelGroup("Privacy") { PRow(SI.lock, "App lock", lockSub, first = true) { onLock(true) } }
+                PanelGroup("Your data", if (backedUp) "On this phone, with a copy on Google Drive." else "On this phone only. Google Drive backup is off.") {
+                    PRow(SI.export, "Export", "Excel, CSV or PDF report", first = true, onClick = onExport)
+                    PRow(SI.import, "Import", "A Kharcha Excel file, or another app's data", onClick = onImport)
+                    PRow(SI.cloud, "Google Drive backup", if (backedUp) backupLabel else "Off", onClick = onBackup)
+                    PRow(SI.trash, "Delete all my data", "Wipes every spend, rule and setting from this phone", danger = true) { confirmDelete = true }
+                }
+                Column(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    app.expenseslog.ui.l2.KharchaMark(34.dp)
+                    app.expenseslog.ui.canvas.T("Kharcha", 22, 600, ls = -0.03f)
+                    app.expenseslog.ui.canvas.T("Version " + app.expenseslog.BuildConfig.VERSION_NAME + " (" + app.expenseslog.BuildConfig.VERSION_CODE + ")", 12, 400, Color(0xFF6B7280))
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        listOf("Privacy" to "privacy", "Terms" to "terms", "Delete your data" to "delete").forEachIndexed { i, (l, k) ->
+                            if (i > 0) app.expenseslog.ui.canvas.T("·", 12, 400, Color(0xFF8E95A2))
+                            app.expenseslog.ui.canvas.T(l, 12, 500, Color(0xFF5A6271), modifier = Modifier.clip(CircleShape).clickable { onLegal(k) }.padding(horizontal = 4.dp, vertical = 8.dp))
+                        }
+                    }
+                }
             }
             VGap(130.dp)
         }
     } }
     if (reminderSheet) ReminderTimeSheet({ reminderSheet = false }) { reminderSheet = false }
-    if (confirmDelete) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text("Delete all your data?", style = KType.cardTitle) },
-            text = { Text("Every spend, rule, budget and setting is wiped from this phone and Kharcha starts fresh. Backup files you saved elsewhere are not touched. This can’t be undone.", style = KType.body, color = K.text2) },
-            dismissButton = { PillButton("Cancel", { confirmDelete = false }, style = PillStyle.LIGHT, height = 44.dp) },
-            confirmButton = { PillButton("Delete", { confirmDelete = false; onDeleteAll() }, style = PillStyle.DANGER, height = 44.dp) },
-            containerColor = K.card,
-        )
-    }
+    // 12.12
+    if (confirmDelete) KSheet({ confirmDelete = false }) { app.expenseslog.ui.canvas.CanvasSized { Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        val X = app.expenseslog.ui.l2.L2
+        app.expenseslog.ui.canvas.T("Delete all your data?", 22, 600, X.ink, ls = -0.02f)
+        app.expenseslog.ui.canvas.T("Every spend, category, budget, rule and setting on this phone is wiped. Kharcha starts again from Welcome.", 15, 400, X.t2, lh = 1.5f)
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(X.over.bg).padding(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            app.expenseslog.ui.canvas.T("This can’t be undone", 15, 600, X.over.fg)
+            app.expenseslog.ui.canvas.T(if (backedUp) "Your last backup isn’t touched, but anything added since is gone." else "Google Drive backup is off, so there is no copy to restore from. Export first if you want one.", 14, 400, X.t2, lh = 1.45f)
+        }
+        Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(56.dp).clip(CircleShape).background(X.over.fg).clickable { confirmDelete = false; onDeleteAll() }, contentAlignment = Alignment.Center) { app.expenseslog.ui.canvas.T("Delete everything", 16, 600, Color.White) }
+        app.expenseslog.ui.l2.L2Button("Cancel", app.expenseslog.ui.l2.L2Btn.TEXT, 48) { confirmDelete = false }
+    } } }
     soon?.let {
         AlertDialog(
             onDismissRequest = { soon = null },
@@ -177,13 +184,84 @@ fun SettingsScreen(
     }
 }
 
+/** Settings C group: 14/600 grey heading (and optional sub line), then a #F6F7F9 r20 panel of rows. */
+@Composable
+internal fun PanelGroup(title: String, sub: String? = null, content: @Composable () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            app.expenseslog.ui.canvas.T(title, 14, 600, Color(0xFF5A6271))
+            if (sub != null) app.expenseslog.ui.canvas.T(sub, 13, 400, Color(0xFF6B7280), lh = 1.4f)
+        }
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color(0xFFF6F7F9))) { content() }
+    }
+}
+
+/** Settings C row: 40 dp white circle icon, 16/600 title, 13 grey subtitle, chevron; the hairline sits on the text part only. */
+@Composable
+internal fun PRow(icon: ImageVector, title: String, sub: String?, first: Boolean = false, danger: Boolean = false, trailing: (@Composable () -> Unit)? = null, onClick: (() -> Unit)?) {
+    val red = Color(0xFFB42318)
+    Row(Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Box(Modifier.padding(vertical = 13.dp).size(40.dp).clip(CircleShape).background(if (danger) Color(0xFFFCE9E6) else Color.White), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = if (danger) red else Color(0xFF14171C), modifier = Modifier.size(19.dp))
+        }
+        Box(Modifier.weight(1f)) {
+            if (!first) Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFE6E8EC)))
+            Row(Modifier.fillMaxWidth().heightIn(min = 66.dp).padding(vertical = 13.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    app.expenseslog.ui.canvas.T(title, 16, 600, if (danger) red else Color(0xFF14171C), lh = 1.3f)
+                    if (sub != null) app.expenseslog.ui.canvas.T(sub, 13, 400, Color(0xFF6B7280), lh = 1.4f)
+                }
+                if (trailing != null) trailing() else if (onClick != null && !danger) Icon(app.expenseslog.ui.l2.L2I.chev, null, tint = Color(0xFF8E95A2), modifier = Modifier.size(18.dp))
+            }
+        }
+    }
+}
+
+/** "14 rules · 2 people, 12 shops" for the Settings Rules row. */
+fun rulesLabel(rules: List<CategoryRuleEntity>): String {
+    val people = rules.count { it.match == RuleMatch.NAME.name || it.pattern.substringAfter('@', "") in personalHandles }
+    val shops = rules.size - people
+    if (rules.isEmpty()) return "No rules yet"
+    return "${rules.size} rule" + (if (rules.size == 1) "" else "s") + " · $people " + (if (people == 1) "person" else "people") + ", $shops shop" + (if (shops == 1) "" else "s")
+}
+
+/** B13 row: 22 dp grey line icon, 16/500 title, value on the right in 14 #6B7280; min 52 high, no dividers. */
+@Composable
+private fun CRow(icon: ImageVector, title: String, value: String?, onClick: () -> Unit) = CRow(icon, title, value, Color(0xFF14171C), onClick)
+
+@Composable
+private fun CRow(icon: ImageVector, title: String, value: String?, color: Color, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(onClick = onClick), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Icon(icon, null, tint = if (color == Color(0xFF14171C)) Color(0xFF5A6271) else color, modifier = Modifier.size(22.dp))
+        app.expenseslog.ui.canvas.T(title, 16, 500, color, maxLines = 1, modifier = Modifier.weight(1f))
+        if (value != null) app.expenseslog.ui.canvas.T(value, 14, 400, Color(0xFF6B7280), maxLines = 1)
+    }
+}
+
+/** B13 Settings icons (11.1c): one line set, stroke 1.8, 24 grid. */
+private object SI {
+    private fun i(n: String, d: String) = app.expenseslog.ui.kit.lucide("set_$n", d, stroke = 1.8f)
+    val sms by lazy { i("sms", "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2zM8 8h8M8 12h5") }
+    val manual by lazy { i("manual", "M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7M18.4 2.6a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4z") }
+    val bell by lazy { i("bell", "M10.3 21a2 2 0 0 0 3.4 0M3.3 15.3A1 1 0 0 0 4 17h16a1 1 0 0 0 .7-1.7C19.4 14 18 12.5 18 8A6 6 0 0 0 6 8c0 4.5-1.4 6-2.7 7.3") }
+    val alarm by lazy { i("alarm", "M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM12 9v4l2 2M5 3 2 6M22 6l-3-3M6.4 18.9 4 21M17.6 18.9 20 21") }
+    val grid by lazy { i("grid", "M5 3h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM15 3h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM5 13h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2zM15 13h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2z") }
+    val wallet by lazy { i("wallet", "M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4") }
+    val wand by lazy { i("wand", "M15 4V2M15 16v-2M8 9h2M20 9h2M17.8 11.8 19 13M17.8 6.2 19 5M3 21l9-9M12.2 6.2 11 5") }
+    val lock by lazy { i("lock", "M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2zM7 11V7a5 5 0 0 1 10 0v4M12 15v3") }
+    val export by lazy { i("export", "M12 15V3M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5") }
+    val import by lazy { i("import", "M12 3v12M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5") }
+    val cloud by lazy { i("cloud", "M12 13v8M4 14.9A7 7 0 1 1 15.7 8h1.8a4.5 4.5 0 0 1 2.5 8.2M8 17l4-4 4 4") }
+    val trash by lazy { i("trash", "M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M10 11v6M14 11v6") }
+}
+
 @Composable
 private fun SoonTag() = Text("Soon", style = KType.tiny.copy(fontSize = 12.sp), color = K.text2, modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(K.ground).padding(horizontal = 8.dp, vertical = 3.dp))
 
 /** L2 settings group: a small grey heading (and optional line), then rows straight on the white page. */
 @Composable
 private fun Group(title: String, sub: String? = null, content: @Composable () -> Unit) {
-    Column(Modifier.padding(start = 22.dp, end = 22.dp, top = 20.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(Modifier.padding(start = 22.dp, end = 22.dp, top = 22.dp, bottom = 2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         app.expenseslog.ui.canvas.T(title, 13, 600, Color(0xFF5A6271))
         if (sub != null) app.expenseslog.ui.canvas.T(sub, 13, 400, Color(0xFF6B7280))
     }
@@ -205,247 +283,65 @@ private fun SettingRow(icon: ImageVector, title: String, subtitle: String?, divi
     }
 }
 
-/** Manage categories: reorder, hide, open one, or add a new one. */
-@Composable
-fun CategoriesScreen(vm: KharchaViewModel, onBack: () -> Unit, onOpen: (String) -> Unit) {
-    var creating by remember { mutableStateOf(false) }
-    val cats = Catalog.expense(includeHidden = true) + Catalog.system(includeHidden = true).filter { it.key == "uncategorized" }
-    Column(Modifier.fillMaxSize().background(K.ground)) {
-        TopBar("Categories", onBack, action = { PillButton("New", { creating = true }, height = 44.dp, leading = L.Add) })
-        Column(Modifier.verticalScroll(rememberScrollState())) {
-            Text("Drag to reorder. Hidden categories stay on old transactions but aren't offered for new ones.",
-                style = KType.meta.copy(fontSize = 14.sp), color = K.text2, modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp))
-            VGap(10.dp)
-            KCard(Modifier.padding(horizontal = 20.dp).fillMaxWidth(), padding = 12.dp) {
-                cats.forEachIndexed { i, c ->
-                    ReorderRow(
-                        title = c.name,
-                        subtitle = if (c.hidden) "Hidden" else "${Catalog.subs(c.key).size} subcategories",
-                        hidden = c.hidden,
-                        leading = { CatIcon(c.key, 40.dp) },
-                        onMove = { up -> vm.move(c.key, up) },
-                        onToggle = { vm.setHidden(c.key, !c.hidden) },
-                        onClick = { if (c.key != "uncategorized") onOpen(c.key) },
-                        divider = i < cats.size - 1,
-                    )
-                }
-            }
-            VGap(40.dp)
-        }
-    }
-    if (creating) NewCategorySheet(onClose = { creating = false }) { name, icon, color, subs -> vm.createCategory(name, icon, color, subs); creating = false }
-}
-
-@Composable
-private fun ReorderRow(
-    title: String, subtitle: String?, hidden: Boolean, leading: (@Composable () -> Unit)?,
-    onMove: (Boolean) -> Unit, onToggle: () -> Unit, onClick: () -> Unit, divider: Boolean,
-) {
-    var menu by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
-        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box {
-                val rowPx = with(androidx.compose.ui.platform.LocalDensity.current) { 56.dp.toPx() }
-                var dragged by remember { mutableStateOf(0f) }
-                val move by androidx.compose.runtime.rememberUpdatedState(onMove)
-                // Drag the handle: each row's height moves it one place. Tap still offers Move up / down.
-                Icon(L.DragIndicator, "Move", tint = K.ring, modifier = Modifier.size(32.dp).pointerInput(Unit) {
-                    detectVerticalDragGestures(onDragEnd = { dragged = 0f }) { c, dy -> c.consume(); dragged += dy
-                        while (dragged <= -rowPx) { dragged += rowPx; move(true) }
-                        while (dragged >= rowPx) { dragged -= rowPx; move(false) } }
-                }.clickable { menu = true }.padding(4.dp))
-                DropdownMenu(menu, { menu = false }, containerColor = K.card) {
-                    DropdownMenuItem({ Text("Move up", style = KType.body) }, { menu = false; onMove(true) })
-                    DropdownMenuItem({ Text("Move down", style = KType.body) }, { menu = false; onMove(false) })
-                }
-            }
-            Spacer(Modifier.width(6.dp))
-            if (leading != null) { leading(); Spacer(Modifier.width(12.dp)) }
-            Column(Modifier.weight(1f)) {
-                Text(title, style = KType.rowMedium, color = if (hidden) K.hint else K.ink)
-                if (subtitle != null) Text(subtitle, style = KType.meta, color = K.text3)
-            }
-            Icon(if (hidden) L.VisibilityOff else L.Visibility, if (hidden) "Show" else "Hide",
-                tint = K.text2, modifier = Modifier.size(40.dp).clickable(onClick = onToggle).padding(10.dp))
-        }
-        if (divider) Box(Modifier.fillMaxWidth().height(1.dp).background(K.line))
-    }
-}
-
-/** A category's subcategories: rename it, reorder/hide subcategories, add one. */
-@Composable
-fun CategoryEditScreen(vm: KharchaViewModel, key: String, onBack: () -> Unit) {
-    val cat = Catalog.get(key) ?: return
-    val subs = Catalog.subs(key, includeHidden = true)
-    var renaming by remember { mutableStateOf(false) }
-    var newSub by remember { mutableStateOf("") }
-    Column(Modifier.fillMaxSize().background(K.ground)) {
-        TopBar(cat.name, onBack, action = { CircleButton(L.Edit, "Rename", { renaming = true }) })
-        Column(Modifier.verticalScroll(rememberScrollState())) {
-            Row(Modifier.padding(horizontal = 24.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                CatIcon(key, 56.dp)
-                Spacer(Modifier.width(14.dp))
-                Column {
-                    Text(cat.name, style = KType.section, color = K.ink)
-                    Text("${subs.size} subcategories" + subs.count { it.hidden }.let { if (it > 0) " · $it hidden" else "" }, style = KType.meta.copy(fontSize = 14.sp), color = K.text2)
-                }
-            }
-            VGap(10.dp)
-            KCard(Modifier.padding(horizontal = 20.dp).fillMaxWidth(), padding = 12.dp) {
-                subs.forEachIndexed { i, s ->
-                    ReorderRow(s.name, null, s.hidden, null, { up -> vm.move(s.key, up) }, { vm.setHidden(s.key, !s.hidden) }, {}, divider = i < subs.size - 1)
-                }
-            }
-            VGap(12.dp)
-            Row(
-                Modifier.padding(horizontal = 20.dp).fillMaxWidth().height(56.dp).clip(KShape.card).background(K.card).border(1.dp, K.ring, KShape.card).padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(L.Add, null, tint = K.text2, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(10.dp))
-                Box(Modifier.weight(1f)) {
-                    if (newSub.isEmpty()) Text("Add a subcategory, e.g. Snacks at work", style = KType.body, color = K.hint)
-                    BasicTextField(newSub, { newSub = it }, singleLine = true, textStyle = KType.body.copy(color = K.ink), modifier = Modifier.fillMaxWidth())
-                }
-                if (newSub.isNotBlank()) Text("Add", style = KType.button, color = K.accentText, modifier = Modifier.clickable { vm.addSubcategory(key, newSub); newSub = "" }.padding(6.dp))
-            }
-            VGap(40.dp)
-        }
-    }
-    if (renaming) {
-        var name by remember { mutableStateOf(cat.name) }
-        AlertDialog(
-            onDismissRequest = { renaming = false },
-            title = { Text("Rename category", style = KType.cardTitle) },
-            text = { BasicTextField(name, { name = it }, singleLine = true, textStyle = KType.row.copy(color = K.ink), modifier = Modifier.fillMaxWidth().clip(KShape.field).background(K.ground).padding(14.dp)) },
-            confirmButton = { TextButton({ if (name.isNotBlank()) vm.renameCategory(key, name); renaming = false }) { Text("Save", color = K.ink) } },
-            dismissButton = { TextButton({ renaming = false }) { Text("Cancel", color = K.text2) } },
-            containerColor = K.card,
-        )
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun NewCategorySheet(onClose: () -> Unit, onCreate: (String, String, Long, List<String>) -> Unit) {
-    var name by remember { mutableStateOf("") }
-    var icon by remember { mutableStateOf(IconChoices.first()) }
-    var color by remember { mutableStateOf(0xFFD23A73) }
-    val subs = remember { mutableStateListOf<String>() }
-    var subInput by remember { mutableStateOf("") }
-    KSheet(onClose) {
-        SheetHeader("New category", null, onClose)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(64.dp).clip(RoundedCornerShape(20.dp)).background(softOf(Color(color))), contentAlignment = Alignment.Center) {
-                Icon(iconVector(icon), null, tint = Color(color), modifier = Modifier.size(28.dp))
-            }
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Name", style = KType.chip, color = K.ink2)
-                VGap(6.dp)
-                Box(Modifier.fillMaxWidth().height(48.dp).clip(KShape.field).background(K.ground).padding(horizontal = 14.dp), contentAlignment = Alignment.CenterStart) {
-                    if (name.isEmpty()) Text("e.g. Pets", style = KType.row, color = K.hint)
-                    BasicTextField(name, { name = it }, singleLine = true, textStyle = KType.row.copy(color = K.ink, fontWeight = FontWeight.Medium), modifier = Modifier.fillMaxWidth())
-                }
-            }
-        }
-        VGap(16.dp)
-        Text("Icon", style = KType.chip, color = K.ink2)
-        VGap(8.dp)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            IconChoices.forEach { ic ->
-                Box(Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(12.dp)).background(if (ic == icon) K.ink else K.ground).clickable { icon = ic }, contentAlignment = Alignment.Center) {
-                    Icon(iconVector(ic), null, tint = if (ic == icon) Color.White else K.ink, modifier = Modifier.size(20.dp))
-                }
-            }
-        }
-        VGap(16.dp)
-        Text("Colour", style = KType.chip, color = K.ink2)
-        VGap(8.dp)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            CategoryColors.palette.forEach { c ->
-                Box(Modifier.weight(1f).size(36.dp).clip(CircleShape).background(Color(c))
-                    .then(if (c == CategoryColors.display(color)) Modifier.border(3.dp, K.ink, CircleShape).padding(3.dp) else Modifier).clickable { color = c })
-            }
-        }
-        VGap(16.dp)
-        Text("Subcategories · add at least one", style = KType.chip, color = K.ink2)
-        VGap(8.dp)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            subs.forEach { s -> Chip(s, { subs.remove(s) }, bg = K.card, ringColor = K.ring) }
-            Row(Modifier.height(36.dp).clip(KShape.pill).border(1.5.dp, K.ring, KShape.pill).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(L.Add, null, tint = K.text2, modifier = Modifier.size(15.dp))
-                Spacer(Modifier.width(4.dp))
-                Box(Modifier.width(90.dp)) {
-                    if (subInput.isEmpty()) Text("Add", style = KType.chip, color = K.text2)
-                    BasicTextField(subInput, { v -> if (v.endsWith("\n") || v.endsWith(",")) { v.trim(',', '\n', ' ').takeIf { it.isNotBlank() }?.let { subs.add(it) }; subInput = "" } else subInput = v },
-                        singleLine = true, textStyle = KType.chip.copy(color = K.ink), modifier = Modifier.fillMaxWidth(),
-                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { subInput.trim().takeIf { it.isNotBlank() }?.let { subs.add(it) }; subInput = "" }))
-                }
-            }
-        }
-        VGap(18.dp)
-        PillButton("Create category", { onCreate(name, icon, color, subs + listOfNotNull(subInput.trim().takeIf { it.isNotBlank() })) }, Modifier.fillMaxWidth(), enabled = name.isNotBlank() && (subs.isNotEmpty() || subInput.isNotBlank()))
-    }
-}
-
 /** Rules made by "this and future" / "always use this", grouped into people and merchants. */
 @Composable
 fun RulesScreen(vm: KharchaViewModel, rules: List<CategoryRuleEntity>, onBack: () -> Unit) {
     var editing by remember { mutableStateOf<CategoryRuleEntity?>(null) }
     val people = rules.filter { it.match == RuleMatch.NAME.name || it.pattern.substringAfter('@', "").let { d -> d in personalHandles } }
     val merchants = rules - people.toSet()
-    LazyColumn(Modifier.fillMaxSize().background(K.ground)) {
+    // 10.6 rebuilt to the L2 board (0.10.1): To check header with counts, rows read as a sentence.
+    val X = app.expenseslog.ui.l2.L2
+    app.expenseslog.ui.canvas.CanvasSized { LazyColumn(Modifier.fillMaxSize().background(Color.White), contentPadding = PaddingValues(start = 22.dp, end = 22.dp, bottom = 48.dp)) {
         item {
-            TopBar("Rules", onBack)
-            Text("Made when you pick \"this and future\" or \"always use this\". Tap one to change or delete it.",
-                style = KType.meta.copy(fontSize = 14.sp), color = K.text2, modifier = Modifier.padding(horizontal = 24.dp))
-            if (rules.isEmpty()) Text("No rules yet.", style = KType.body, color = K.text3, modifier = Modifier.padding(24.dp))
+            Box(Modifier.statusBarsPadding().padding(top = 12.dp)) {
+                app.expenseslog.ui.l2.L2Header("Rules", "${rules.size} rule" + (if (rules.size == 1) "" else "s") + " · ${people.size} " + (if (people.size == 1) "person" else "people") + ", ${merchants.size} shop" + (if (merchants.size == 1) "" else "s"), close = false, onBack = onBack)
+            }
+            Spacer(Modifier.height(16.dp))
+            app.expenseslog.ui.canvas.T("Made when you turn on “Always use this”. It starts on for shops and apps, and off for people, since you pay them for different things. Tap one to change or delete it.", 14, 400, X.t2, lh = 1.5f)
+            if (rules.isEmpty()) Box(Modifier.padding(top = 22.dp)) { app.expenseslog.ui.home.EmptyCard(app.expenseslog.ui.l2.L2I.sliders, "No rules yet", "Approve a spend from a shop, and Kharcha files that shop the same way every time.", null, null) {} }
         }
-        listOf("People" to people, "Merchants" to merchants).forEach { (title, list) ->
+        listOf("People" to people, "Shops" to merchants).forEach { (title, list) ->
             if (list.isNotEmpty()) item {
-                Row(Modifier.padding(start = 24.dp, top = 22.dp, bottom = 10.dp), verticalAlignment = Alignment.Bottom) {
-                    Text(title, style = KType.section, color = K.ink)
-                    Text(" · ${list.size}", style = KType.body, color = K.text3)
-                }
-                KCard(Modifier.padding(horizontal = 20.dp).fillMaxWidth(), padding = 16.dp) {
-                    list.forEachIndexed { i, r ->
-                        Column(Modifier.fillMaxWidth().clickable { editing = r }) {
-                            Row(Modifier.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(displayName(r), style = KType.row, color = K.ink)
-                                    VGap(4.dp)
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(if (title == "People") "Person" else "Merchant", style = KType.meta, color = K.text3)
-                                        Icon(L.ArrowForward, null, tint = K.text3, modifier = Modifier.padding(horizontal = 6.dp).size(13.dp))
-                                        if (r.categoryKey == LedgerRepository.EXCLUDED) Text("Not an expense", style = KType.chip, color = K.text2)
-                                        else CategoryChip(r.categoryKey, r.subcategoryKey) { editing = r }
-                                    }
-                                }
-                                Icon(L.KeyboardArrowRight, null, tint = K.text2)
-                            }
-                            if (i < list.size - 1) Box(Modifier.fillMaxWidth().height(1.dp).background(K.line))
+                app.expenseslog.ui.canvas.T("$title · ${list.size}" + if (title == "People") " · you turned these on" else "", 13, 600, X.t2, modifier = Modifier.padding(top = 22.dp, bottom = 4.dp))
+                list.forEachIndexed { i, r ->
+                    if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(X.line))
+                    Row(Modifier.fillMaxWidth().clickable { editing = r }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        val name = displayName(r)
+                        if (title == "People") Box(Modifier.size(40.dp).clip(CircleShape).background(X.grey), contentAlignment = Alignment.Center) {
+                            app.expenseslog.ui.canvas.T(name.split(' ').filter { it.isNotEmpty() }.take(2).joinToString("") { it.first().uppercase() }, 14, 600, X.ink)
+                        } else Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(app.expenseslog.ui.kit.catSoft(r.categoryKey)), contentAlignment = Alignment.Center) {
+                            Icon(iconVector(Catalog.icon(r.categoryKey)), null, tint = app.expenseslog.ui.kit.catInk(r.categoryKey), modifier = Modifier.size(18.dp))
                         }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            app.expenseslog.ui.canvas.T(name, 16, 600, X.ink, maxLines = 1)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                app.expenseslog.ui.canvas.T(if (title == "People") "Person" else "Shop", 13, 400, X.t3)
+                                Icon(app.expenseslog.ui.l2.L2I.swipe, null, tint = X.t3, modifier = Modifier.padding(horizontal = 6.dp).size(12.dp).graphicsLayer { rotationZ = 180f })
+                                app.expenseslog.ui.canvas.T(if (r.categoryKey == LedgerRepository.EXCLUDED) "Not a spend" else Catalog.label(r.categoryKey, r.subcategoryKey), 13, 500, X.ink, maxLines = 1)
+                            }
+                        }
+                        Icon(app.expenseslog.ui.l2.L2I.chev, null, tint = X.t4, modifier = Modifier.size(16.dp))
                     }
                 }
             }
         }
-        item { VGap(48.dp) }
-    }
+    } }
     editing?.let { r ->
         var cat by remember(r.id) { mutableStateOf(r.categoryKey.takeIf { it != LedgerRepository.EXCLUDED }) }
         var sub by remember(r.id) { mutableStateOf(r.subcategoryKey) }
-        KSheet({ editing = null }) {
-            SheetHeader(displayName(r), "New payments from here go to the category you pick.") { editing = null }
+        var making by remember { mutableStateOf(false) }
+        if (making) NewCategoryHere({ making = false }) { cat = it; sub = null; making = false }
+        // 10.6 edit (M8): the rule's sheet on L2, the category picker, then Delete rule and Save side by side.
+        KSheet({ editing = null }) { app.expenseslog.ui.canvas.CanvasSized { Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            app.expenseslog.ui.l2.L2SheetHead(displayName(r), "New payments from here go to the category you pick.") { editing = null }
             Column(Modifier.verticalScroll(rememberScrollState()).weight(1f, fill = false)) {
-                app.expenseslog.ui.canvas.CanvasSized { app.expenseslog.ui.tocheck.CatPicker(Catalog.expense() + Catalog.income(), cat, sub, { if (it != cat) sub = null; cat = it }, { sub = it }) }
+                app.expenseslog.ui.tocheck.CatPicker(Catalog.expense() + Catalog.income(), cat, sub, { if (it != cat) sub = null; cat = it }, { sub = it }, onNew = { making = true })
             }
-            VGap(14.dp)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton("Delete rule", { vm.deleteRule(r.id); editing = null }, Modifier.weight(1f), style = PillStyle.LIGHT)
-                PillButton("Save", { cat?.let { vm.setRuleCategory(r.id, it, sub) }; editing = null }, Modifier.weight(1f), enabled = cat != null && (sub != null || Catalog.subs(cat!!).isEmpty()))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                app.expenseslog.ui.l2.L2Button("Delete rule", app.expenseslog.ui.l2.L2Btn.GREY, modifier = Modifier.weight(1f)) { vm.deleteRule(r.id); editing = null }
+                app.expenseslog.ui.l2.L2Button("Save", enabled = cat != null && (sub != null || Catalog.subs(cat!!).isEmpty()), modifier = Modifier.weight(1f)) { cat?.let { vm.setRuleCategory(r.id, it, sub) }; editing = null }
             }
-        }
+        } } }
     }
 }
 
@@ -472,40 +368,38 @@ fun NewSpendsScreen(prefs: app.expenseslog.AppPrefs, onBack: () -> Unit) = app.e
     val allowed = app.expenseslog.notify.Notifications.allowed(context)
     val C = app.expenseslog.ui.canvas.C; val g = Color(0xFF5A6271)
     @Composable fun T(t: String, s: Int, w: Int = 400, c: Color = C.ink, mod: Modifier = Modifier) = app.expenseslog.ui.canvas.T(t, s, w, c, lh = if (s <= 15) 1.4f else null, modifier = mod)
-    @Composable fun Opt(title: String, body: String, on: Boolean, click: () -> Unit) = Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(if (on) C.soft.copy(alpha = .6f) else Color.Transparent).clickable(onClick = click).padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.padding(top = 2.dp).size(22.dp).clip(CircleShape).background(if (on) C.ink else C.white).then(if (on) Modifier else Modifier.border(2.dp, Color(0xFFC5CAD3), CircleShape)), contentAlignment = Alignment.Center) { if (on) Box(Modifier.size(8.dp).clip(CircleShape).background(C.white)) }
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) { T(title, 16, 600); T(body, 14, 400, g) }
-    }
-    Column(Modifier.fillMaxSize().background(C.ground).verticalScroll(rememberScrollState()).statusBarsPadding().padding(top = 8.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    // E1: the outlined option card, ring on the left.
+    @Composable fun Opt(title: String, body: String, on: Boolean, click: () -> Unit) = Box(Modifier.padding(vertical = 4.dp)) { app.expenseslog.ui.l2.OptionCard(title, body, on, onClick = click) }
+    Column(Modifier.fillMaxSize().background(Color.White).statusBarsPadding().verticalScroll(rememberScrollState()).padding(top = 8.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) { CircleButton(L.KeyboardArrowLeft, "Back", onBack); T("New spends", 22, 600) }
         T("When a spend is detected", 14, 600, g, Modifier.padding(start = 24.dp))
-        Column(Modifier.padding(horizontal = 20.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(C.white).padding(6.dp)) {
+        Column(Modifier.padding(horizontal = 20.dp).fillMaxWidth()) {
             Opt("Ask for every spend", "Each spend gets a notification with Approve, Not a spend and Change. Recommended while Kharcha learns your merchants.", mode == "ALL") { mode = "ALL"; prefs.askMode = "ALL" }
             Opt("Ask only when unsure", "Merchants you approve often save on their own with a quiet note you can undo. New or unclear spends still ask.", mode == "UNSURE") { mode = "UNSURE"; prefs.askMode = "UNSURE" }
         }
-        if (mode == "UNSURE") Column(Modifier.padding(horizontal = 20.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(C.white).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (mode == "UNSURE") Column(Modifier.padding(horizontal = 20.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color(0xFFF6F7F9)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             T("Save on its own after", 16, 600)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf(2, 3, 5).forEach { n -> val on = after == n
-                Box(Modifier.weight(1f).height(44.dp).clip(CircleShape).background(if (on) C.ink else C.line2).clickable { after = n; prefs.autoSaveAfter = n }, contentAlignment = Alignment.Center) { T("$n approvals", 14, 600, if (on) C.white else C.ink) } } }
+                Box(Modifier.weight(1f).height(44.dp).clip(CircleShape).background(if (on) C.ink else Color.White).clickable { after = n; prefs.autoSaveAfter = n }, contentAlignment = Alignment.Center) { T("$n approvals", 14, 600, if (on) C.white else C.ink) } } }
             T("Approvals for the same merchant or person, in the same category.", 13, 400, g)
         }
-        Column(Modifier.padding(horizontal = 20.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(C.white).padding(horizontal = 16.dp, vertical = 4.dp)) {
+        Column(Modifier.padding(horizontal = 20.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color(0xFFF6F7F9)).padding(horizontal = 16.dp, vertical = 4.dp)) {
             Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) { T("Daily reminder", 16, 600); T("Only if something is left to check", 14, 400, g) }
                 app.expenseslog.ui.canvas.CSwitch(reminder) { reminder = it; prefs.eveningReminder = it }
             }
-            if (reminder) { Box(Modifier.fillMaxWidth().height(1.dp).background(C.line))
+            if (reminder) { Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFE6E8EC)))
                 Row(Modifier.fillMaxWidth().clickable { sheet = true }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                     T("Remind me at", 16, 600)
-                    Row(Modifier.height(36.dp).clip(CircleShape).background(C.line2).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) { T(timeLabel(time), 14, 600); Icon(L.KeyboardArrowRight, null, tint = C.ink, modifier = Modifier.size(14.dp)) }
+                    Row(Modifier.height(36.dp).clip(CircleShape).background(Color.White).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) { T(timeLabel(time), 14, 600); Icon(L.KeyboardArrowRight, null, tint = C.ink, modifier = Modifier.size(14.dp)) }
                 } }
-            Box(Modifier.fillMaxWidth().height(1.dp).background(C.line))
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFE6E8EC)))
             Row(Modifier.fillMaxWidth().clickable { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)) }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) { T("Notifications", 16, 600); T(if (allowed) "Allowed" else "Off: spends wait in To check", 13, 400, if (allowed) C.downFg else C.upFg) }
                 T("Android settings", 14, 500); Spacer(Modifier.width(8.dp)); Icon(L.ExternalLink, null, tint = C.ink, modifier = Modifier.size(16.dp))
             }
         }
-        T("Swiped-away spends always wait on Home under To check.", 13, 400, g, Modifier.padding(horizontal = 24.dp))
+        T("Swiped-away spends wait for you behind the bell on Home.", 13, 400, g, Modifier.padding(horizontal = 24.dp))
     }
     if (sheet) ReminderTimeSheet({ sheet = false }) { time = it; sheet = false }
 }

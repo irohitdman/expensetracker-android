@@ -257,6 +257,9 @@ class LedgerRepository(private val db: AppDatabase) {
         dao.upsertAll(rows)
     }
 
+    /** Money back is called Cashback in the app now; a name the user gave it themself is left alone. */
+    suspend fun renameRefundOnce() { db.categories().all().firstOrNull { it.key == "income.refund" && it.name == "Refund" }?.let { db.categories().rename(it.key, "Cashback") } }
+
     suspend fun renameCategory(key: String, name: String) = db.categories().rename(key, name.trim())
     suspend fun setCategoryHidden(key: String, hidden: Boolean) = db.categories().setHidden(key, hidden)
 
@@ -272,6 +275,15 @@ class LedgerRepository(private val db: AppDatabase) {
         siblings.forEachIndexed { pos, c -> db.categories().setPosition(c.key, pos) }
     }
 
+    /** Save a whole new order of sibling categories or subcategories at once (drag and drop, P3). */
+    suspend fun setCategoryOrder(keys: List<String>) {
+        val all = db.categories().all()
+        val first = all.firstOrNull { it.key == keys.firstOrNull() } ?: return
+        val siblings = all.filter { it.parentKey == first.parentKey && it.kind == first.kind }.sortedBy { it.position }
+        val rest = siblings.filter { it.key !in keys }.map { it.key }
+        (keys.filter { k -> siblings.any { it.key == k } } + rest).forEachIndexed { pos, k -> db.categories().setPosition(k, pos) }
+    }
+
     suspend fun createCategory(name: String, icon: String, color: Long, subcategories: List<String>): String {
         val all = db.categories().all()
         val base = DefaultCategories.slug(name).ifEmpty { "category" }
@@ -284,15 +296,30 @@ class LedgerRepository(private val db: AppDatabase) {
         return key
     }
 
-    suspend fun addSubcategory(categoryKey: String, name: String, position: Int? = null) {
+    /** The category form's Save: name, icon and colour, new subcategories, and the ones taken off (hidden, so past spends keep them). */
+    suspend fun editCategory(key: String, name: String, icon: String, color: Long, newSubs: List<String>, goneSubs: List<String>) = db.withTransaction {
         val all = db.categories().all()
-        val parent = all.firstOrNull { it.key == categoryKey } ?: return
+        val me = all.firstOrNull { it.key == key } ?: return@withTransaction
+        db.categories().upsert(me.copy(name = name.trim(), icon = icon, color = color))
+        all.filter { it.parentKey == key }.forEach { db.categories().upsert(it.copy(icon = icon, color = color, hidden = it.hidden || it.key in goneSubs)) }
+        newSubs.filter { it.isNotBlank() }.forEach { s ->
+            val was = all.firstOrNull { it.parentKey == key && it.name.equals(s.trim(), true) }
+            if (was != null) db.categories().setHidden(was.key, false) else addSubcategory(key, s)
+        }
+    }
+
+    suspend fun addSubcategory(categoryKey: String, name: String, position: Int? = null): String? {
+        val all = db.categories().all()
+        val parent = all.firstOrNull { it.key == categoryKey } ?: return null
+        // F15: the same name again shows the hidden one instead of making a twin.
+        all.firstOrNull { it.parentKey == categoryKey && it.name.equals(name.trim(), true) }?.let { if (it.hidden) db.categories().setHidden(it.key, false); return it.key }
         var key = "$categoryKey.${DefaultCategories.slug(name).ifEmpty { "sub" }}"
         var n = 2
         val base = key
         while (all.any { it.key == key }) key = base + "_" + n++
         val pos = position ?: (all.filter { it.parentKey == categoryKey }.maxOfOrNull { it.position + 1 } ?: 0)
         db.categories().upsert(CategoryEntity(key, categoryKey, name.trim(), parent.kind, parent.icon, parent.color, pos))
+        return key
     }
 
     // Rules ------------------------------------------------------------------------------
@@ -393,6 +420,20 @@ class LedgerRepository(private val db: AppDatabase) {
                 txns.forPayee(key).filter { it.id != id }.forEach { txns.update(it.copy(counterparty = name)) }
             }
         }
+    }
+
+    /** Gives every spend from one payee the same title; returns the rows it changed, as they were. */
+    suspend fun renamePayee(payeeKey: String, name: String): List<TransactionEntity> = writeLock.withLock {
+        db.withTransaction {
+            val old = txns.forPayee(payeeKey).filter { it.counterparty != name }
+            old.forEach { txns.update(it.copy(counterparty = name)) }
+            old
+        }
+    }
+
+    /** Undo for [renamePayee]: only the titles go back, so anything changed since is kept. */
+    suspend fun restoreTitles(old: List<TransactionEntity>) = writeLock.withLock {
+        db.withTransaction { old.forEach { o -> txns.get(o.id)?.let { txns.update(it.copy(counterparty = o.counterparty)) } } }
     }
 
     /** Hidden everywhere, but Undo can bring it back exactly as it was. */

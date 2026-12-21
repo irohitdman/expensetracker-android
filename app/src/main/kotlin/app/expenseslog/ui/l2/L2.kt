@@ -3,6 +3,10 @@ package app.expenseslog.ui.l2
 import androidx.compose.foundation.Canvas
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.getValue
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,6 +31,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.expenseslog.ui.canvas.T
 
 /** Language 2 (L2) tokens from the Kharcha L2 canvas (generator kit.py). */
@@ -130,4 +135,74 @@ fun PulseCircle(size: Int, animate: Boolean, onClick: () -> Unit, content: @Comp
         }
         Box(Modifier.size(size.dp).clip(CircleShape).background(L2.grey).clickable(onClick = onClick), contentAlignment = Alignment.Center) { content() }
     }
+}
+
+/** Light haptics (A8): a key tap, a tick for each step (budget dial, drag swaps), and a firmer one for a reject. */
+object Haptics {
+    fun key(v: android.view.View) { v.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP) }
+    fun tick(v: android.view.View) { v.performHapticFeedback(if (android.os.Build.VERSION.SDK_INT >= 27) android.view.HapticFeedbackConstants.TEXT_HANDLE_MOVE else android.view.HapticFeedbackConstants.CLOCK_TICK) }
+    fun lift(v: android.view.View) { v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS) }
+    fun reject(v: android.view.View) { v.performHapticFeedback(if (android.os.Build.VERSION.SDK_INT >= 30) android.view.HapticFeedbackConstants.REJECT else android.view.HapticFeedbackConstants.LONG_PRESS) }
+}
+
+/**
+ * E1 radio mark (back to 0.10.0): a 22 dp ring. Picked is a 7 dp ink ring around a white centre; unpicked a
+ * 2 dp #C5CAD3 ring. A9: the centre fills over 120 ms.
+ */
+@Composable
+fun RadioMark(on: Boolean, modifier: Modifier = Modifier) {
+    // Selection C (21 Dec): picked is a filled ink circle with a white tick; unpicked is the grey ring.
+    val p by androidx.compose.animation.core.animateFloatAsState(if (on) 1f else 0f, androidx.compose.animation.core.tween(140), label = "radio")
+    Canvas(modifier.size(22.dp)) {
+        val r = size.minDimension / 2f
+        if (p < 1f) {
+            drawCircle(Color.White, r)
+            drawCircle(Color(0xFFC5CAD3), r - 1.dp.toPx(), style = Stroke(2.dp.toPx()))
+        }
+        if (p > 0f) {
+            drawCircle(L2.ink.copy(alpha = p), r * (0.6f + 0.4f * p))
+            val k = 13.dp.toPx() / 24f
+            val o = (size.width - 13.dp.toPx()) / 2f
+            val path = androidx.compose.ui.graphics.Path().apply { moveTo(o + 5f * k, o + 12.5f * k); lineTo(o + 9.5f * k, o + 17f * k); lineTo(o + 19f * k, o + 7.5f * k) }
+            drawPath(path, Color.White.copy(alpha = p), style = Stroke(3f * k, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+        }
+    }
+}
+
+/**
+ * Option card, selection C (21 Dec). Picked: #F6F7F9 with a 2 dp rgba(20,23,28,.22) border and a filled ink radio; unpicked: white with a 1 dp #E1E4E9 border. The ring radio sits on the LEFT. Radius 24,
+ * padding 18, gap 14; title 16/600, description 13.5/400 at 1.45; chips follow the surface (white on grey,
+ * grey on white). [tag] sits above the title ("Now", "Recommended"). A9: the border turns ink at once.
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+fun OptionCard(title: String, desc: String?, on: Boolean, modifier: Modifier = Modifier, chips: List<String> = emptyList(), tag: String? = null,
+               leading: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp)
+    androidx.compose.foundation.layout.Row(
+        modifier.fillMaxWidth().clip(shape).background(if (on) Color(0xFFF6F7F9) else Color.White)
+            .border(if (on) 2.dp else 1.dp, if (on) Color(0x3814171C) else Color(0xFFE1E4E9), shape)
+            .clickable(onClick = onClick).padding(18.dp),
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.Top,
+    ) {
+        Box(Modifier.padding(top = 1.dp)) { RadioMark(on) }
+        leading?.invoke()
+        androidx.compose.foundation.layout.Column(Modifier.weight(1f), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp)) {
+            if (tag != null) Box(Modifier.padding(bottom = 4.dp).height(26.dp).clip(CircleShape)
+                .background(if (on) Color.White else if (tag == "Recommended") Color(0xFFE7F4EC) else L2.grey).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                T(tag, 13, 600, if (!on && tag == "Recommended") Color(0xFF0E6A33) else L2.ink)
+            }
+            T(title, 16, 600, L2.ink, lh = 1.3f)
+            if (desc != null) androidx.compose.material3.Text(desc, color = L2.t2, style = androidx.compose.ui.text.TextStyle(fontFamily = app.expenseslog.ui.theme.Geist, fontSize = 13.5.sp, lineHeight = (13.5f * 1.45f).sp))
+            if (chips.isNotEmpty()) androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
+                chips.forEach { c -> Box(Modifier.height(26.dp).clip(CircleShape).background(if (on) Color.White else L2.grey).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) { T(c, 13, 500, L2.t2) } }
+            }
+        }
+    }
+}
+
+/** A stacked or split bar's segment: inner edges flat, only the outer ends rounded by [r]. */
+fun segShape(i: Int, n: Int, r: Dp): androidx.compose.foundation.shape.RoundedCornerShape {
+    val a = if (i == 0) r else 0.dp; val b = if (i == n - 1) r else 0.dp
+    return androidx.compose.foundation.shape.RoundedCornerShape(topStart = a, bottomStart = a, topEnd = b, bottomEnd = b)
 }

@@ -6,11 +6,11 @@ import android.content.Intent
 import android.net.Uri
 
 /**
- * Hosted legal pages (source: docs/play-store/legal/site). Update LEGAL_BASE_URL once the
- * pages are live; the same URLs go into Play Console.
+ * Hosted legal pages, served by GitHub Pages from docs/ on main of the expensetracker-android repo.
+ * The same URLs go into Play Console.
  */
 object Legal {
-    const val LEGAL_BASE_URL = "https://irohitdman.github.io/beans-legal"
+    const val LEGAL_BASE_URL = "https://irohitdman.github.io/expensetracker-android"
     const val PRIVACY_URL = "$LEGAL_BASE_URL/privacy.html"
     const val TERMS_URL = "$LEGAL_BASE_URL/terms.html"
     const val DELETE_ACCOUNT_URL = "$LEGAL_BASE_URL/delete-data.html"

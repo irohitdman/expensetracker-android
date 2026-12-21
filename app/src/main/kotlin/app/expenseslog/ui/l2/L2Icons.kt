@@ -8,6 +8,7 @@ object L2I {
     private fun i(name: String, d: String) = lucide(name, d, stroke = 1.9f)
     val back by lazy { i("back", "m15 6-6 6 6 6") }
     val close by lazy { i("close", "M6 6l12 12M18 6 6 18") }
+    val alert by lazy { i("alert", "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 8v4M12 16h.01") }
     val chevDown by lazy { i("chevd", "m6 9 6 6 6-6") }
     val chev by lazy { i("chev", "m9 6 6 6-6 6") }
     val lock by lazy { i("lock", "M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3") }

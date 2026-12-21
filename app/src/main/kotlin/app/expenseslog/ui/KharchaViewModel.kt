@@ -97,8 +97,11 @@ class KharchaViewModel(application: Application) : AndroidViewModel(application)
     fun softDelete(id: Long) = viewModelScope.launch { repo.softDelete(id) }
     fun restore(t: TransactionEntity) = viewModelScope.launch { repo.restore(t) }
     fun duplicate(t: TransactionEntity, then: (Long) -> Unit) = viewModelScope.launch { then(repo.duplicate(t)) }
-    fun addManualTitled(amountPaise: Long, isCredit: Boolean, cat: String, sub: String?, title: String?, note: String?, at: Long, mode: String, instrumentId: Long?) =
-        viewModelScope.launch { repo.addManual(amountPaise, isCredit, cat, sub, title, note, at, mode, instrumentId) }
+    fun addManualTitled(amountPaise: Long, isCredit: Boolean, cat: String, sub: String?, title: String?, note: String?, at: Long, mode: String, instrumentId: Long?, then: (Long) -> Unit = {}) =
+        viewModelScope.launch { then(repo.addManual(amountPaise, isCredit, cat, sub, title, note, at, mode, instrumentId)) }
+    /** F4: "Rename all" from the Saved toast. [then] gets the rows as they were, for Undo. */
+    fun renameOthers(payeeKey: String, name: String, then: (List<TransactionEntity>) -> Unit) = viewModelScope.launch { then(repo.renamePayee(payeeKey, name)) }
+    fun restoreTitles(old: List<TransactionEntity>) = viewModelScope.launch { repo.restoreTitles(old) }
     fun dismissUnparsed(id: Long) = viewModelScope.launch { repo.dismissUnparsed(id) }
 
     fun addManual(amountPaise: Long, isCredit: Boolean, cat: String, sub: String?, note: String?, at: Long, mode: String = PaymentModes.CASH, instrumentId: Long? = null) =
@@ -124,7 +127,10 @@ class KharchaViewModel(application: Application) : AndroidViewModel(application)
     fun renameCategory(key: String, name: String) = viewModelScope.launch { repo.renameCategory(key, name) }
     fun setHidden(key: String, hidden: Boolean) = viewModelScope.launch { repo.setCategoryHidden(key, hidden) }
     fun move(key: String, up: Boolean) = viewModelScope.launch { repo.moveCategory(key, up) }
+    fun reorder(keys: List<String>) = viewModelScope.launch { repo.setCategoryOrder(keys) }
     fun addSubcategory(cat: String, name: String) = viewModelScope.launch { repo.addSubcategory(cat, name) }
+    fun editCategory(key: String, name: String, icon: String, color: Long, newSubs: List<String>, goneSubs: List<String>) =
+        viewModelScope.launch { repo.editCategory(key, name, icon, color, newSubs, goneSubs) }
     fun createCategory(name: String, icon: String, color: Long, subs: List<String>) =
         viewModelScope.launch { repo.createCategory(name, icon, color, subs) }
 
