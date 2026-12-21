@@ -4,6 +4,7 @@ import app.expenseslog.ui.settings.ReminderTimeSheet
 import app.expenseslog.ui.onboarding.LockChoiceL2
 import app.expenseslog.ui.onboarding.CategoriesL2
 import app.expenseslog.ui.onboarding.ImportL2
+import app.expenseslog.ui.onboarding.UnsureL2
 import app.expenseslog.ui.onboarding.NotificationsL2
 import app.expenseslog.ui.onboarding.ExplainerL2
 import app.expenseslog.ui.onboarding.ManualL2
@@ -837,24 +838,24 @@ private fun Onboarding(activity: MainActivity, vm: KharchaViewModel, hasSms: () 
     fun finish() { app.prefs.onboardingDone = true; onDone() }
     // Honest step counter (L2 rules): 8 on the SMS path, 6 when adding spends yourself, 7 after SMS is refused.
     val manualPath = app.prefs.manualMode
-    val total = when { denied -> 7; manualPath && step != 1 && step != 11 && step != 2 -> 6; else -> 8 }
+    val total = when { denied -> 7; manualPath && step != 1 && step != 11 && step != 2 && step != 23 -> 6; else -> 8 }
     val progress: Pair<Int, Int>? = when (step) {
-        20 -> 1; 21 -> 2; 1 -> 3; 11 -> 4; 2 -> 5
+        20 -> 1; 21 -> 2; 1 -> 3; 11 -> 4; 2 -> 5; 23 -> 5
         22 -> if (denied) 4 else 3
         40 -> if (denied) 5 else if (total == 6) 4 else 6
         3 -> if (denied) 6 else if (total == 6) 5 else 7
         42 -> if (denied) 7 else if (total == 6) 6 else 8
         else -> null
     }?.let { it to total }
-    val back: (() -> Unit)? = when (step) { 20 -> ({ step = 0 }); 21 -> ({ step = 20 }); 1 -> ({ step = 21 }); 22 -> ({ step = if (denied) 1 else 21 }); 11 -> ({ step = 1 }); 2 -> ({ step = 11 }); 40 -> ({ step = if (manualPath) 22 else 2 }); 3 -> ({ step = 40 }); 42 -> ({ step = 3 }); else -> null }
+    val back: (() -> Unit)? = when (step) { 20 -> ({ step = 0 }); 21 -> ({ step = 20 }); 1 -> ({ step = 21 }); 22 -> ({ step = if (denied) 1 else 21 }); 11 -> ({ step = 1 }); 2 -> ({ step = 11 }); 23 -> ({ step = 2 }); 40 -> ({ step = if (manualPath) 22 else if (vm.pending.value.isNotEmpty()) 23 else 2 }); 3 -> ({ step = 40 }); 42 -> ({ step = 3 }); else -> null }
     androidx.compose.runtime.CompositionLocalProvider(
         LocalOnbProgress provides progress,
         LocalOnbBack provides back,
     ) {
     // Onboarding step ids aren't in visiting order, so direction comes from this list.
-    val stepOrder = listOf(0, 30, 20, 21, 1, 22, 11, 2, 40, 3, 42)
+    val stepOrder = listOf(0, 30, 20, 21, 1, 22, 11, 2, 23, 40, 3, 42)
     // B5: between two ordinary steps only the middle slides (OnbStep does it); other screens push as before.
-    val stepped = setOf(0, 20, 21, 1, 22, 11, 2, 40, 3)
+    val stepped = setOf(0, 20, 21, 1, 22, 11, 2, 23, 40, 3)
     var forward by remember { mutableStateOf(true) }
     var prevStep by remember { mutableIntStateOf(step) }
     if (prevStep != step) { forward = stepOrder.indexOf(step) >= stepOrder.indexOf(prevStep); prevStep = step }
@@ -906,8 +907,9 @@ private fun Onboarding(activity: MainActivity, vm: KharchaViewModel, hasSms: () 
                     accounts = instruments.map { i -> (KharchaViewModel.shortBank(i.bank) + if (i.type.contains("CARD")) " card ••" + i.last4 else " ••" + i.last4) to txns.count { it.instrumentId == i.id } }
                         .sortedByDescending { it.second },
                 ),
-            ) { step = 40 }
+            ) { step = if (vm.pending.value.isNotEmpty()) 23 else 40 }
         }
+        23 -> UnsureL2(vm.pending.collectAsState().value.size.coerceAtLeast(1)) { step = 40 }
         40 -> CategoriesL2(vm) { step = 3 }
         42 -> OnbBackupScreen(onDone = { finish() })
         else -> {

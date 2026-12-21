@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -296,11 +297,79 @@ fun NotificationsL2(onAllow: () -> Unit, onNotNow: () -> Unit) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { L2Chip("Approve", L2.ink, Color.White, height = 32); L2Chip("Not a spend", L2.grey, height = 32); L2Chip("Change", L2.grey, height = 32) }
             }
             FactRow(L2I.lock, "Amounts stay hidden on your lock screen", "Unlock to see them and act.")
-            FactRow(L2I.swipe, "Swipe one away and it waits in To check", "Behind the bell on Home. There, swipe right to approve, or left if it isn’t a spend.")
+            FactRow(L2I.swipe, "Swipe one away and it waits", "It waits for you behind the bell on Home.")
             ReminderRow(mins) { pickTime = true }
         }
     }
     if (pickTime) app.expenseslog.ui.settings.ReminderTimeSheet({ pickTime = false }) { mins = it; pickTime = false }
+}
+
+// ---------------------------------------------------------------- 2.7a A few spends need a look
+
+/**
+ * 2.7a (canvas Onb-Unsure, 21 Dec): only after the import, and only when some spends wait in To check.
+ * Three small demos on one grey card: a card that nudges right (Approve), one that nudges left (Not a
+ * spend), and one with no category that gets a tap. This replaces the To check walkthrough.
+ */
+@Composable
+fun UnsureL2(count: Int, onDone: () -> Unit) {
+    val calm = animationsOff(LocalContext.current)
+    val inf = androidx.compose.animation.core.rememberInfiniteTransition(label = "unsure")
+    fun spec(delay: Int) = androidx.compose.animation.core.infiniteRepeatable<Float>(androidx.compose.animation.core.keyframes {
+        durationMillis = 2800; 0f at 0; 0f at 420 using CubicBezierEasing(.4f, 0f, .2f, 1f); 1f at 1120; 1f at 1960 using CubicBezierEasing(.4f, 0f, .2f, 1f); 0f at 2520 }, initialStartOffset = androidx.compose.animation.core.StartOffset(delay))
+    val r by inf.animateFloat(0f, 1f, spec(600), label = "r")
+    val l by inf.animateFloat(0f, 1f, spec(2000), label = "l")
+    val tap by inf.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.keyframes { durationMillis = 2800; 0f at 0; 1f at 1400; 0f at 2800 }, initialStartOffset = androidx.compose.animation.core.StartOffset(1200)), label = "t")
+    OnbStep(L2I.swap, if (count == 1) "1 spend needs a look" else "$count spends need a look",
+        "When Kharcha isn’t sure about a spend, it waits in To check on Home. Each one takes a swipe.", "Got it" to onDone) {
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(L2.grey).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            DemoSwipe(if (calm) 1f else r, true, "food", "Zomato", "Food › Ordering in", "₹250")
+            DemoLine("Swipe right to approve", "Its category is already right.")
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFE1E4E9)))
+            DemoSwipe(if (calm) 1f else l, false, null, "To ICICI ••5678", "Your own account, from HDFC", "₹1,146")
+            DemoLine("Swipe left if it isn’t a spend", "Like a transfer to your own account.")
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFE1E4E9)))
+            Box(Modifier.fillMaxWidth().shadow(1.dp, RoundedCornerShape(16.dp), ambientColor = Color(0x1414171C), spotColor = Color(0x1414171C)).clip(RoundedCornerShape(16.dp)).background(Color.White).padding(horizontal = 12.dp, vertical = 10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DemoRow(null, "Ramesh Kumar", "HDFC ••1234 · UPI", "₹40")
+                    Box(Modifier.clip(CircleShape).dashed().padding(horizontal = 10.dp, vertical = 5.dp)) { T("What was this for?", 12, 400, L2.t2) }
+                }
+                if (!calm) Box(Modifier.align(Alignment.BottomStart).padding(start = 92.dp).offset(y = 1.dp).size(26.dp)
+                    .graphicsLayer { val k = 1f - .2f * tap; scaleX = k; scaleY = k; alpha = 1f - .4f * tap }.clip(CircleShape).background(Color(0x2914171C)).border(6.dp, Color(0x0F14171C), CircleShape))
+            }
+            DemoLine("No category yet? Tap it", "Pick its category, and it’s filed.")
+        }
+    }
+}
+
+private fun Modifier.dashed(): Modifier = this.then(androidx.compose.ui.Modifier.drawBehind {
+    drawRoundRect(Color(0xFFC7CCD4), cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2),
+        style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx()))))
+})
+
+@Composable
+private fun DemoLine(title: String, sub: String) = Column(verticalArrangement = Arrangement.spacedBy(2.dp)) { T(title, 15, 600, L2.ink); T(sub, 13, 400, L2.t2, lh = 1.4f) }
+
+@Composable
+private fun DemoRow(cat: String?, name: String, sub: String, amt: String) = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Box(Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(if (cat != null) catSoft(cat) else L2.grey), contentAlignment = Alignment.Center) {
+        Icon(if (cat != null) iconVector(Catalog.icon(cat)) else L2I.swap, null, tint = if (cat != null) app.expenseslog.ui.kit.catInk(cat) else L2.t2, modifier = Modifier.size(16.dp))
+    }
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) { T(name, 14, 500, L2.ink, maxLines = 1); T(sub, 12, 400, L2.t2, maxLines = 1) }
+    T(amt, 14, 600, L2.ink)
+}
+
+/** A card on its green or red panel, slid [f] of the way (118 dp) to show what the swipe does. */
+@Composable
+private fun DemoSwipe(f: Float, right: Boolean, cat: String?, name: String, sub: String, amt: String) {
+    Box(Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(16.dp)).background(if (right) Color(0xFF0E6A33) else Color(0xFFB42318))) {
+        Row(Modifier.align(if (right) Alignment.CenterStart else Alignment.CenterEnd).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(if (right) L2I.check else L2I.close, null, tint = Color.White, modifier = Modifier.size(16.dp)); T(if (right) "Approve" else "Not a spend", 13, 600, Color.White)
+        }
+        Box(Modifier.fillMaxSize().offset(x = (118f * f * (if (right) 1 else -1)).dp).clip(RoundedCornerShape(16.dp)).background(Color.White).padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
+            DemoRow(cat, name, sub, amt)
+        }
+    }
 }
 
 // ---------------------------------------------------------------- 2.7 Importing past SMS
