@@ -308,15 +308,18 @@ class LedgerRepository(private val db: AppDatabase) {
         }
     }
 
-    suspend fun addSubcategory(categoryKey: String, name: String, position: Int? = null) {
+    suspend fun addSubcategory(categoryKey: String, name: String, position: Int? = null): String? {
         val all = db.categories().all()
-        val parent = all.firstOrNull { it.key == categoryKey } ?: return
+        val parent = all.firstOrNull { it.key == categoryKey } ?: return null
+        // F15: the same name again shows the hidden one instead of making a twin.
+        all.firstOrNull { it.parentKey == categoryKey && it.name.equals(name.trim(), true) }?.let { if (it.hidden) db.categories().setHidden(it.key, false); return it.key }
         var key = "$categoryKey.${DefaultCategories.slug(name).ifEmpty { "sub" }}"
         var n = 2
         val base = key
         while (all.any { it.key == key }) key = base + "_" + n++
         val pos = position ?: (all.filter { it.parentKey == categoryKey }.maxOfOrNull { it.position + 1 } ?: 0)
         db.categories().upsert(CategoryEntity(key, categoryKey, name.trim(), parent.kind, parent.icon, parent.color, pos))
+        return key
     }
 
     // Rules ------------------------------------------------------------------------------

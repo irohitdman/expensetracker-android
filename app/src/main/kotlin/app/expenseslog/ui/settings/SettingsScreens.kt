@@ -259,7 +259,7 @@ fun RulesScreen(vm: KharchaViewModel, rules: List<CategoryRuleEntity>, onBack: (
                 app.expenseslog.ui.l2.L2Header("Rules", "${rules.size} rule" + (if (rules.size == 1) "" else "s") + " · ${people.size} " + (if (people.size == 1) "person" else "people") + ", ${merchants.size} shop" + (if (merchants.size == 1) "" else "s"), close = false, onBack = onBack)
             }
             Spacer(Modifier.height(16.dp))
-            app.expenseslog.ui.canvas.T("Made when you approve a shop or app, so its next SMS is filled in the same way. People start off, since you pay them for different things. Tap one to change or delete it.", 14, 400, X.t2, lh = 1.5f)
+            app.expenseslog.ui.canvas.T("Made when you turn on “Always use this”. It starts on for shops and apps, and off for people, since you pay them for different things. Tap one to change or delete it.", 14, 400, X.t2, lh = 1.5f)
             if (rules.isEmpty()) Box(Modifier.padding(top = 22.dp)) { app.expenseslog.ui.home.EmptyCard(app.expenseslog.ui.l2.L2I.sliders, "No rules yet", "Approve a spend from a shop, and Kharcha files that shop the same way every time.", null, null) {} }
         }
         listOf("People" to people, "Shops" to merchants).forEach { (title, list) ->
@@ -293,17 +293,17 @@ fun RulesScreen(vm: KharchaViewModel, rules: List<CategoryRuleEntity>, onBack: (
         var sub by remember(r.id) { mutableStateOf(r.subcategoryKey) }
         var making by remember { mutableStateOf(false) }
         if (making) NewCategoryHere({ making = false }) { cat = it; sub = null; making = false }
-        KSheet({ editing = null }) {
-            SheetHeader(displayName(r), "New payments from here go to the category you pick.") { editing = null }
+        // 10.6 edit (M8): the rule's sheet on L2, the category picker, then Delete rule and Save side by side.
+        KSheet({ editing = null }) { app.expenseslog.ui.canvas.CanvasSized { Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            app.expenseslog.ui.l2.L2SheetHead(displayName(r), "New payments from here go to the category you pick.") { editing = null }
             Column(Modifier.verticalScroll(rememberScrollState()).weight(1f, fill = false)) {
-                app.expenseslog.ui.canvas.CanvasSized { app.expenseslog.ui.tocheck.CatPicker(Catalog.expense() + Catalog.income(), cat, sub, { if (it != cat) sub = null; cat = it }, { sub = it }, onNew = { making = true }) }
+                app.expenseslog.ui.tocheck.CatPicker(Catalog.expense() + Catalog.income(), cat, sub, { if (it != cat) sub = null; cat = it }, { sub = it }, onNew = { making = true })
             }
-            VGap(14.dp)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton("Delete rule", { vm.deleteRule(r.id); editing = null }, Modifier.weight(1f), style = PillStyle.LIGHT)
-                PillButton("Save", { cat?.let { vm.setRuleCategory(r.id, it, sub) }; editing = null }, Modifier.weight(1f), enabled = cat != null && (sub != null || Catalog.subs(cat!!).isEmpty()))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                app.expenseslog.ui.l2.L2Button("Delete rule", app.expenseslog.ui.l2.L2Btn.GREY, modifier = Modifier.weight(1f)) { vm.deleteRule(r.id); editing = null }
+                app.expenseslog.ui.l2.L2Button("Save", enabled = cat != null && (sub != null || Catalog.subs(cat!!).isEmpty()), modifier = Modifier.weight(1f)) { cat?.let { vm.setRuleCategory(r.id, it, sub) }; editing = null }
             }
-        }
+        } } }
     }
 }
 
@@ -332,7 +332,7 @@ fun NewSpendsScreen(prefs: app.expenseslog.AppPrefs, onBack: () -> Unit) = app.e
     @Composable fun T(t: String, s: Int, w: Int = 400, c: Color = C.ink, mod: Modifier = Modifier) = app.expenseslog.ui.canvas.T(t, s, w, c, lh = if (s <= 15) 1.4f else null, modifier = mod)
     // E1: the outlined option card, ring on the left.
     @Composable fun Opt(title: String, body: String, on: Boolean, click: () -> Unit) = Box(Modifier.padding(vertical = 4.dp)) { app.expenseslog.ui.l2.OptionCard(title, body, on, onClick = click) }
-    Column(Modifier.fillMaxSize().background(C.ground).verticalScroll(rememberScrollState()).statusBarsPadding().padding(top = 8.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(Modifier.fillMaxSize().background(C.ground).statusBarsPadding().verticalScroll(rememberScrollState()).padding(top = 8.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) { CircleButton(L.KeyboardArrowLeft, "Back", onBack); T("New spends", 22, 600) }
         T("When a spend is detected", 14, 600, g, Modifier.padding(start = 24.dp))
         Column(Modifier.padding(horizontal = 20.dp).fillMaxWidth()) {

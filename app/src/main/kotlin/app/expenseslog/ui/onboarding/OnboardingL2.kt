@@ -361,7 +361,7 @@ fun CategoriesL2(vm: app.expenseslog.ui.KharchaViewModel, onDone: () -> Unit) {
     val added = remember { mutableStateListOf<Extra>() }
     var creating by remember { mutableStateOf(false) }
     val n = base.size - off.size + added.size
-    OnbStep(L2I.grid, "Your categories", "Tap one to hide it. You can rename them later in Settings.",
+    OnbStep(L2I.grid, "Your categories", "Tap one to hide it. Spends already sorted into a hidden one stay there and still count. Rename them later in Settings.",
         ("Use $n categor" + if (n == 1) "y" else "ies") to {
             base.forEach { c -> if ((c.key in off) != c.hidden) vm.setHidden(c.key, c.key in off) }
             added.forEach { vm.createCategory(it.name, it.icon, it.color, it.subs) }

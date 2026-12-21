@@ -659,7 +659,7 @@ private fun NavItem(icon: ImageVector, label: String, selected: Boolean, onClick
     val fg by androidx.compose.animation.animateColorAsState(if (selected) K.ink else Color(0xFF8E867F), tween(200), label = "navFg")
     Box(
         Modifier.size(50.dp).clip(CircleShape).background(bg)
-            .selectable(selected = selected, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = onClick),
+            .selectable(selected = selected, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, role = androidx.compose.ui.semantics.Role.Tab, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { Icon(icon, label, tint = fg, modifier = Modifier.size(22.dp)) }
 }
@@ -720,7 +720,7 @@ private fun AppLockScreen(activity: MainActivity, mode: String, onMode: (String)
             CheckPinPad("Enter your PIN", head, onFingerprint = if (mode == "FINGERPRINT" && hasFp) ({ activity.askFingerprint { off() } }) else null) { off() } }
         "check" -> CheckPinPad("Enter your current PIN", head) { step = "change" }
         "change" -> SetPinPad(head) { prefs.setPin(it); step = "list"; AppToast.show("PIN changed") }
-        else -> app.expenseslog.ui.canvas.CanvasSized { Column(Modifier.fillMaxSize().background(Color.White).verticalScroll(rememberScrollState()).statusBarsPadding().navigationBarsPadding().padding(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 30.dp)) {
+        else -> app.expenseslog.ui.canvas.CanvasSized { Column(Modifier.fillMaxSize().background(Color.White).statusBarsPadding().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 30.dp)) {
             @Composable fun T(t: String, s: Int, w: Int = 400, c: Color = L2.ink, m: Modifier = Modifier) = app.expenseslog.ui.canvas.T(t, s, w, c, lh = if (s < 15) 1.45f else null, modifier = m)
             val on = mode != "NONE"; val fp = mode == "FINGERPRINT" && hasFp
             app.expenseslog.ui.l2.L2Header("App lock", if (!on) "Off" else if (fp) "On · fingerprint, falls back to your PIN" else "On · PIN", close = false, onBack = onBack)
@@ -948,7 +948,7 @@ private fun SmsTrackingScreen(hasSms: () -> Boolean, monthsBanks: String, onBack
         }
     }
     @Composable fun T(t: String, s: Int, w: Int = 400, c: Color = C.ink, m: Modifier = Modifier) = app.expenseslog.ui.canvas.T(t, s, w, c, lh = if (s <= 14) 1.45f else null, modifier = m)
-    Column(Modifier.fillMaxSize().background(Color.White).verticalScroll(rememberScrollState()).statusBarsPadding().padding(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxSize().background(Color.White).statusBarsPadding().verticalScroll(rememberScrollState()).padding(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         app.expenseslog.ui.l2.L2Header("How you add spends", if (manual) "Added by you" else if (on) "From bank SMS · $monthsBanks" else "SMS access isn’t allowed", close = false, onBack = onBack)
         Spacer(Modifier.height(4.dp))
         // E1 (board MM-ToManual): outlined option cards with the ring on the left; "Now" marks the current way.

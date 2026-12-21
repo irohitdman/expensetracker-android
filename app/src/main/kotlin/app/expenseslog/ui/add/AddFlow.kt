@@ -177,7 +177,7 @@ fun AddFlow(day: LocalDate, recent: List<TransactionEntity>, vm: KharchaViewMode
         }
         // F8: only the form sits above the keyboard. The Save bar stays at the bottom, so the keyboard covers it.
         Box(Modifier.fillMaxSize().background(Color.White)) {
-            Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).statusBarsPadding().padding(start = 22.dp, end = 22.dp, top = 22.dp, bottom = if (imeUp) 260.dp else 190.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            Column(Modifier.fillMaxSize().imePadding().statusBarsPadding().verticalScroll(rememberScrollState()).padding(start = 22.dp, end = 22.dp, top = 22.dp, bottom = if (imeUp) 260.dp else 190.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                 app.expenseslog.ui.l2.L2Header(if (income) "Add money in" else "Add a spend", null, close = true, onBack = onClose)
                 app.expenseslog.ui.l2.TxHero(if (income) X.track.bg else X.grey) {
                     if (income) {

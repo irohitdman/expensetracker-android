@@ -6,6 +6,17 @@ import app.expenseslog.ui.l2.UnderKeyboard
 import app.expenseslog.ui.l2.L2RoundButton
 import app.expenseslog.ui.canvas.T
 import app.expenseslog.ui.l2.L2
+import app.expenseslog.ui.l2.L2Btn
+import app.expenseslog.ui.l2.L2Button
+import app.expenseslog.ui.l2.L2Header
+import app.expenseslog.ui.l2.L2Switch
+import app.expenseslog.ui.theme.Geist
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import app.expenseslog.ui.l2.L2I
 import app.expenseslog.ui.onboarding.LocalOnbBack
 import app.expenseslog.ui.onboarding.LocalOnbProgress
@@ -355,86 +366,48 @@ fun BackupScreen(onBack: () -> Unit) {
         else auth.pendingIntent?.let { pendingToken = block; authLauncher.launch(androidx.activity.result.IntentSenderRequest.Builder(it.intentSender).build()) }
     }
 
-    Column(Modifier.fillMaxSize().background(K.ground)) {
-        TopBar("Backup and restore", onBack)
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
+    // E2 (12.7 / G1 off, 12.10 / K1 on): L2 page, the state in one big card, plain rows under 14/600 headings.
+    val X = L2
+    Column(Modifier.fillMaxSize().background(Color.White)) {
+        CanvasSized { Box(Modifier.statusBarsPadding().padding(start = 22.dp, end = 22.dp, top = 12.dp)) {
+            L2Header("Backup and restore", if (drive) "Google Drive backup is on" else "Google Drive backup is off", close = false, onBack = onBack)
+        } }
+        CanvasSized { Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(start = 22.dp, end = 22.dp, top = 14.dp, bottom = 30.dp)) {
             if (!drive) {
-                // 12.7 Backup off (default).
-                KCard(Modifier.padding(horizontal = 20.dp).fillMaxWidth(), padding = 18.dp) {
-                    Text("Back up to your Google Drive", style = KType.cardTitle, color = K.ink)
-                    Text("Off until you turn it on. If you change or lose your phone, you can get every spend back.", style = KType.meta.copy(fontSize = 14.sp), color = K.text2)
-                    VGap(12.dp)
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(32.dp)).background(X.grey).padding(horizontal = 20.dp, vertical = 22.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Box(Modifier.size(48.dp).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) { Icon(L2I.cloud, null, tint = X.ink, modifier = Modifier.size(22.dp)) }
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        T("Back up to your Google Drive", 26, 600, X.ink, ls = -0.03f, lh = 1.15f)
+                        T("Off until you turn it on. If you change or lose your phone, you get every spend back.", 15, 400, X.t2, lh = 1.5f)
+                    }
                     listOf(
                         Triple(L.Lock, "Locked with your passphrase", "Encrypted on this phone before it leaves. Google can’t read it, and neither can we."),
-                        Triple(L.VisibilityOff, "Hidden in your Drive", "Kept in a private Kharcha folder. It doesn’t show up in your Drive files."),
-                        Triple(L.Shield, "No Kharcha account", "We have no servers. Your Google account is the only key to the backup."),
+                        Triple(L.VisibilityOff, "Hidden in your Drive", "Kept in a private Kharcha folder. It doesn’t show up in your files."),
+                        Triple(L.Shield, "No Kharcha account", "We have no servers. Your Google account is the only key."),
                     ).forEach { (icon, t, sub) ->
-                        Row(Modifier.padding(vertical = 8.dp)) {
-                            IconTile(icon, K.tileIcon, K.ground)
-                            Spacer(Modifier.width(12.dp))
-                            Column { Text(t, style = KType.rowMedium, color = K.ink); Text(sub, style = KType.meta.copy(fontSize = 13.sp), color = K.text3) }
+                        Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFE1E4E9)))
+                        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            Box(Modifier.size(40.dp).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) { Icon(icon, null, tint = X.ink, modifier = Modifier.size(18.dp)) }
+                            Column(Modifier.padding(top = 1.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) { T(t, 15, 600, X.ink); T(sub, 13, 400, X.t2, lh = 1.45f) }
                         }
                     }
-                    VGap(10.dp)
-                    PillButton("Turn on Google Drive backup", { withToken { pendingDrive = true; drivePassword = true } }, Modifier.fillMaxWidth(), height = 54.dp, enabled = !busy)
                 }
-                VGap(16.dp)
+                Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.Center) {
+                    T("Already have a backup file? ", 14, 400, X.t2)
+                    Text("Restore it", Modifier.clickable(enabled = !busy) { pick.launch(arrayOf("*/*")) }, color = X.ink,
+                        style = TextStyle(fontFamily = Geist, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, textDecoration = TextDecoration.Underline))
+                }
+                if (lastAt > 0) T("Last backup file: " + ago(lastAt) + (lastWhere?.let { " · $it" } ?: ""), 13, 400, X.t3, align = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
             } else {
-                // 12.10 Backup on.
                 DriveOn(now, lastAt, busy, wifiOnly, { withToken { driveUpload(it) } }, { wifiOnly = it; app.prefs.driveWifiOnly = it; DriveBackup.schedule(context, it) }, { drivePassword = true }, { restoreChoice = true }, { askPassword = true }) {
                     drive = false; app.prefs.driveBackup = false; DriveBackup.cancel(context); DriveBackup.Passphrase.set(context, null)
                 }
             }
-            if (!drive) {
-            KCard(Modifier.padding(horizontal = 20.dp).fillMaxWidth(), padding = 18.dp) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    val fresh = lastAt > 0
-                    Box(Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(if (fresh) K.downBg else K.accentSoft), contentAlignment = Alignment.Center) {
-                        Icon(if (fresh) L.VerifiedUser else L.WarningAmber, null, tint = if (fresh) K.credit else K.accentText, modifier = Modifier.size(22.dp))
-                    }
-                    Spacer(Modifier.width(14.dp))
-                    Column {
-                        Text(if (fresh) "Backed up " + ago(lastAt) else "No backup yet", style = KType.cardTitle, color = K.ink)
-                        Text(if (fresh) Dates.full(lastAt) + (lastWhere?.let { " · $it" } ?: "") else "Make one now, then once a month.", style = KType.meta, color = K.text3)
-                    }
-                }
-                VGap(16.dp)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Stat(Modifier.weight(1f), now?.transactions, "transactions")
-                    Stat(Modifier.weight(1f), now?.rules, "rules")
-                    Stat(Modifier.weight(1f), now?.budgets, "budgets")
-                }
-                VGap(16.dp)
-                PillButton(if (busy) "Working…" else if (drive) "Back up now" else "Save a backup file", { if (drive) withToken { driveUpload(it) } else askPassword = true }, Modifier.fillMaxWidth(), enabled = !busy, height = 54.dp)
-                if (drive) Text("Save a backup file instead", style = KType.chip, color = K.accentText, modifier = Modifier.padding(top = 10.dp).clickable { askPassword = true })
-            }
-            Text(if (drive) "Your Drive backup and any backup files are locked with your passphrase." else "A backup file is locked with a passphrase you choose. Save it anywhere you like.",
-                style = KType.meta.copy(fontSize = 13.sp), color = K.text2, modifier = Modifier.padding(horizontal = 24.dp, vertical = 14.dp))
-            Label("Restore")
-            KCard(Modifier.padding(horizontal = 20.dp).fillMaxWidth(), padding = 16.dp) {
-                Row(Modifier.fillMaxWidth().clickable(enabled = !busy) { pick.launch(arrayOf("*/*")) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconTile(L.Upload, K.ink, K.ground)
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("Restore from a backup", style = KType.rowMedium, color = K.ink)
-                        Text("Pick a .kharcha file", style = KType.meta, color = K.text3)
-                    }
-                    Icon(L.KeyboardArrowRight, null, tint = K.text2)
-                }
-            }
-            Label("Reminder")
-            KCard(Modifier.padding(horizontal = 20.dp).fillMaxWidth(), padding = 16.dp) {
-                ToggleRow(L.NotificationsNone, K.ink, K.ground, "Remind me to back up", "On the 1st of every month", reminder, divider = false) {
-                    reminder = it; app.prefs.backupReminder = it
-                }
-            }
-            Row(Modifier.padding(horizontal = 20.dp, vertical = 16.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(K.accentSoft).padding(14.dp)) {
-                Icon(L.Info, null, tint = K.accentText, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(10.dp))
-                Text("If you forget the passphrase, the backup can't be opened. Not even by us.", style = KType.meta.copy(fontSize = 13.sp), color = K.accentText)
-            }
-            }
-        }
+        } }
+        if (!drive) CanvasSized { Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 22.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            L2Button("Back up to Google Drive", enabled = !busy) { withToken { pendingDrive = true; drivePassword = true } }
+            L2Button(if (busy) "Working…" else "Save a backup file instead", L2Btn.GREY, enabled = !busy) { askPassword = true }
+        } }
     }
 
     if (restoreChoice) KSheet({ restoreChoice = false }) { CanvasSized { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -513,29 +486,48 @@ private fun NewPasswordSheet(drive: Boolean, onClose: () -> Unit, onDone: (CharA
 
 @Composable
 private fun DriveOn(now: Backup.Summary?, lastAt: Long, busy: Boolean, wifi: Boolean, onBackup: () -> Unit, onWifi: (Boolean) -> Unit, onPass: () -> Unit, onRestore: () -> Unit, onFile: () -> Unit, onOff: () -> Unit) {
-    KCard(Modifier.padding(horizontal = 20.dp).fillMaxWidth(), padding = 18.dp) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconTile(L.Shield, K.downFg, K.downBg); Spacer(Modifier.width(14.dp))
-            Column { Text(if (lastAt > 0) "Backed up " + ago(lastAt) else "No backup yet", style = KType.cardTitle, color = K.ink); Text("Google Drive · encrypted", style = KType.meta, color = K.text3) }
+    val X = L2; val g = L2.track
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(32.dp)).background(g.bg).padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.size(44.dp).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) { Icon(L.VerifiedUser, null, tint = g.fg, modifier = Modifier.size(20.dp)) }
+            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) { T(if (lastAt > 0) "Backed up " + ago(lastAt) else "No backup yet", 18, 600, X.ink); T("Google Drive · encrypted", 13, 400, g.t2) }
         }
-        VGap(14.dp)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Stat(Modifier.weight(1f), now?.transactions, "transactions"); Stat(Modifier.weight(1f), now?.rules, "rules"); Stat(Modifier.weight(1f), now?.budgets, "budgets") }
-        VGap(14.dp)
-        PillButton(if (busy) "Working…" else "Back up now", onBackup, Modifier.fillMaxWidth(), enabled = !busy, height = 54.dp)
+        Column { Box(Modifier.fillMaxWidth().height(1.dp).background(g.t2.copy(alpha = .16f))); Row(Modifier.fillMaxWidth().padding(top = 14.dp).height(IntrinsicSize.Min)) {
+            listOf(now?.transactions to "transactions", now?.rules to "rules", now?.budgets to "budgets").forEachIndexed { i, (v, label) ->
+                if (i > 0) Box(Modifier.width(1.dp).fillMaxHeight().background(g.t2.copy(alpha = .16f)))
+                Column(Modifier.weight(1f).padding(start = if (i == 0) 0.dp else 12.dp, end = 12.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    T(v?.let { Money.group(it.toLong()) } ?: "–", 22, 600, X.ink, ls = -0.02f, num = true); T(label, 12, 400, g.t2) }
+            }
+        } }
+        L2Button(if (busy) "Working…" else "Back up now", L2Btn.GREY, height = 48, enabled = !busy, modifier = Modifier.fillMaxWidth().clip(CircleShape).background(Color.White), onClick = onBackup)
     }
-    Label("Google Drive backup")
-    KCard(Modifier.padding(horizontal = 20.dp).fillMaxWidth(), padding = 16.dp) {
-        NavRow(L.CalendarToday, "Back up", "Daily, at 2:00 AM when charging", null)
-        ToggleRow(L.Wifi, K.accentText, K.ground, "Use Wi-Fi only", "Never uses mobile data", wifi, onChange = onWifi)
-        NavRow(L.Lock, "Change backup passphrase", "Re-encrypts your next backup", onPass, divider = false)
+    T("Google Drive backup", 14, 600, X.t2, modifier = Modifier.padding(top = 26.dp, bottom = 8.dp))
+    PlainRow("Back up", "Daily, at 2:00 AM when charging", false, right = { Box(Modifier.height(32.dp).clip(CircleShape).background(X.grey).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) { T("Daily", 13, 600, X.ink) } })
+    PlainRow("Use Wi-Fi only", "Never uses mobile data", true, onClick = { onWifi(!wifi) }, right = { L2Switch(wifi, onWifi) })
+    PlainRow("Change backup passphrase", "Re-encrypts your next backup", true, onClick = onPass, right = { Icon(L2I.chev, null, tint = X.t4, modifier = Modifier.size(16.dp)) })
+    T("Restore and files", 14, 600, X.t2, modifier = Modifier.padding(top = 24.dp, bottom = 8.dp))
+    IconNavRow(L.Upload, "Restore", "From Google Drive or a file", false, onRestore)
+    IconNavRow(L.Download, "Save a backup file", "Keep a copy anywhere you like", true, onFile)
+    Box(Modifier.fillMaxWidth().padding(top = 12.dp).height(48.dp).clickable(onClick = onOff), contentAlignment = Alignment.Center) { T("Turn off Drive backup", 15, 600, Color(0xFFB42318)) }
+}
+
+/** K1 rows: title 15/600 and a 12.5 line, a hairline above all but the first, something on the right. */
+@Composable
+private fun PlainRow(title: String, sub: String, top: Boolean, onClick: (() -> Unit)? = null, right: @Composable () -> Unit) {
+    if (top) Box(Modifier.fillMaxWidth().height(1.dp).background(L2.line))
+    Row(Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) { T(title, 15, 600, L2.ink); T(sub, 13, 400, L2.t3, lh = 1.45f) }
+        right()
     }
-    Label("Restore and files")
-    KCard(Modifier.padding(horizontal = 20.dp).fillMaxWidth(), padding = 16.dp) {
-        NavRow(L.Upload, "Restore", "From Google Drive or a file", onRestore)
-        NavRow(L.Download, "Save a backup file", "Keep a copy anywhere you like", onFile, divider = false)
-    }
-    Row(Modifier.padding(horizontal = 24.dp, vertical = 16.dp).clickable(onClick = onOff), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Icon(L.Power, null, tint = K.danger, modifier = Modifier.size(18.dp)); Text("Turn off Drive backup", style = KType.chip.copy(fontSize = 15.sp), color = K.danger)
+}
+
+@Composable
+private fun IconNavRow(icon: ImageVector, title: String, sub: String, top: Boolean, onClick: () -> Unit) {
+    if (top) Box(Modifier.fillMaxWidth().height(1.dp).background(L2.line))
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 13.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Box(Modifier.size(40.dp).clip(CircleShape).background(L2.grey), contentAlignment = Alignment.Center) { Icon(icon, null, tint = L2.ink, modifier = Modifier.size(18.dp)) }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) { T(title, 16, 600, L2.ink); T(sub, 13, 400, L2.t3) }
+        Icon(app.expenseslog.ui.l2.L2I.chev, null, tint = L2.t4, modifier = Modifier.size(16.dp))
     }
 }
 
@@ -877,7 +869,7 @@ fun OnbBackupScreen(onDone: () -> Unit) {
             }
         }, "Not now" to onDone) {
         OnbCard {
-            FactRow(I.cloud, "Once a day, on Wi‑Fi", "To a hidden folder in your own Google Drive.", top = false)
+            FactRow(I.cloud, "Every night, on Wi‑Fi", "To a hidden folder in your own Google Drive.", top = false)
             FactRow(I.key, "Locked with your passphrase", "You set it next. Google can’t read it, and neither can we.")
             FactRow(I.swap, "Change it anytime", "Turn backup on or off later in Settings.")
         }

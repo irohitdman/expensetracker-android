@@ -85,7 +85,7 @@ fun CategoryDayScreen(key: String, a: LocalDate, b: LocalDate, txns: List<Transa
     var spendsOf by rememberSaveable { mutableStateOf<String?>(null) } // null: the page; "": every spend; else a subcategory
     BackHandler(enabled = spendsOf != null) { spendsOf = null }
 
-    Column(Modifier.fillMaxSize().background(Color.White).verticalScroll(rememberScrollState()).statusBarsPadding().navigationBarsPadding().padding(start = 22.dp, end = 22.dp, top = 22.dp, bottom = 140.dp),
+    Column(Modifier.fillMaxSize().background(Color.White).statusBarsPadding().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(start = 22.dp, end = 22.dp, top = 22.dp, bottom = 140.dp),
         verticalArrangement = Arrangement.spacedBy(22.dp)) {
         val subs = all.groupBy { it.subcategoryKey }.map { (s, l) -> s to l }.sortedByDescending { (_, l) -> l.sumOf { it.amountPaise } }
         if (spendsOf == null) {

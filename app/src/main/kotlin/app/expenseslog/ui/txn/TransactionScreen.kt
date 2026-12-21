@@ -20,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
@@ -123,33 +124,42 @@ fun SplitSheet(t: TransactionEntity, onClose: () -> Unit, onSave: (List<LedgerRe
     val g = left == 0L
     KSheet(onClose) { CanvasSized { Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
         CSheetHead("Split " + Money.format(total), Ledger.title(t) + " · " + Dates.whenLabel(t.occurredAt), onClose)
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            parts.forEach { p ->
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(Modifier.weight(1f).height(52.dp).clip(RoundedCornerShape(16.dp)).background(C.line2).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        T("₹", 18, 600, Color(0xFF5A6271))
-                        BasicTextField(p.amount, { v -> p.amount = v.filter { it.isDigit() || it == '.' } }, singleLine = true, cursorBrush = androidx.compose.ui.graphics.SolidColor(app.expenseslog.ui.l2.L2.orange),
-                            textStyle = TextStyle(fontFamily = Geist, fontSize = 18.sp, fontWeight = FontWeight(600), color = C.ink, fontFeatureSettings = TNUM), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-                    }
+        // 7.7 (E2): one row a part, category tile and name on the left, the amount in a grey box on the right; dashed Add a part.
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+            parts.forEachIndexed { i, p ->
+                Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFECEEF2)))
+                Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     val c = p.cat
-                    if (c != null) Row(Modifier.height(40.dp).widthIn(max = 200.dp).clip(CircleShape).background(catSoft(c)).clickable { picking = p }.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(iconVector(Catalog.icon(c)), null, tint = catColor(c), modifier = Modifier.size(16.dp))
-                        T(if (filled(p)) Catalog.label(c, p.sub) else Catalog.categoryName(c) + " › pick one", 14, 600, catColor(c), maxLines = 1)
-                    } else Box(Modifier.height(40.dp).clip(CircleShape).background(C.line2).clickable { picking = p }.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) { T("Pick category", 14, 600, maxLines = 1) }
-                    Box(Modifier.size(44.dp).clip(CircleShape).clickable(enabled = parts.size > 2) { parts.remove(p) }, contentAlignment = Alignment.Center) {
-                        Icon(L.Close, "Remove part", tint = if (parts.size > 2) Color(0xFF5A6271) else C.disabled, modifier = Modifier.size(18.dp))
+                    Row(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable { picking = p }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(if (c != null) catSoft(c) else Color(0xFFF1F2F4)), contentAlignment = Alignment.Center) {
+                            Icon(if (c != null) iconVector(Catalog.icon(c)) else L.Add, null, tint = if (c != null) catColor(c) else C.ink, modifier = Modifier.size(18.dp)) }
+                        T(if (c == null) "Pick a category" else if (filled(p)) Catalog.label(c, p.sub) else Catalog.categoryName(c) + " › pick one", 15, 600, if (c == null) Color(0xFF5A6271) else C.ink, maxLines = 2, modifier = Modifier.weight(1f))
                     }
+                    Row(Modifier.height(44.dp).widthIn(min = 96.dp, max = 130.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFFEAECEF)).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
+                        T("₹", 16, 500, Color(0xFF5A6271), modifier = Modifier.padding(end = 3.dp))
+                        BasicTextField(p.amount, { v -> p.amount = v.filter { it.isDigit() || it == '.' } }, singleLine = true, cursorBrush = androidx.compose.ui.graphics.SolidColor(app.expenseslog.ui.l2.L2.orange), modifier = Modifier.widthIn(min = 16.dp),
+                            textStyle = TextStyle(fontFamily = Geist, fontSize = 16.sp, fontWeight = FontWeight(600), color = C.ink, fontFeatureSettings = TNUM, textAlign = androidx.compose.ui.text.style.TextAlign.End), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                    }
+                    if (parts.size > 2) Box(Modifier.size(32.dp).clip(CircleShape).clickable { parts.remove(p) }, contentAlignment = Alignment.Center) {
+                        Icon(L.Close, "Remove part", tint = Color(0xFF5A6271), modifier = Modifier.size(16.dp)) }
                 }
             }
-            val r = RoundedCornerShape(16.dp)
-            Row(Modifier.fillMaxWidth().height(48.dp).clip(r).border(1.5.dp, Color(0xFFC9C1B9), r).clickable { parts.add(Part(if (left > 0) (left / 100).toString() else "", null, null)) }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
-                Icon(L.Add, null, tint = C.ink, modifier = Modifier.size(18.dp)); T("Add a part", 15, 600)
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFECEEF2)))
+            Row(Modifier.fillMaxWidth().clickable { parts.add(Part(if (left > 0) (left / 100).toString() else "", null, null)) }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.size(38.dp).then(Modifier.drawBehind { drawRoundRect(Color(0xFFB1B8C3), cornerRadius = androidx.compose.ui.geometry.CornerRadius(12.dp.toPx()), style = androidx.compose.ui.graphics.drawscope.Stroke(1.5.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx())))) }), contentAlignment = Alignment.Center) {
+                    Icon(L.Add, null, tint = C.ink, modifier = Modifier.size(18.dp)) }
+                T("Add a part", 15, 600)
             }
         }
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(if (g) C.downBg else C.soft).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (g) { Icon(L.Check, null, tint = C.downFg, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)) }
-            T(if (left < 0) Money.format(-left) + " too much" else Money.format(left) + " left to assign", 15, 600, if (g) C.downFg else C.rust, modifier = Modifier.weight(1f), maxLines = 1)
-            T(Money.format(assigned) + " of " + Money.format(total), 15, 600, if (g) C.downFg else C.rust, num = true, maxLines = 1)
+        // ₹0 left in green, otherwise amber; the bar fills as parts are assigned.
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(if (g) Color(0xFFE7F4EC) else Color(0xFFFBF1D6)).padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth()) {
+                T(if (left < 0) Money.format(-left) + " too much" else Money.format(left) + " left to assign", 14, 600, if (g) Color(0xFF0E6A33) else Color(0xFF7A5500), modifier = Modifier.weight(1f), maxLines = 1)
+                T(Money.format(assigned) + " of " + Money.format(total), 14, 400, if (g) Color(0xFF3F5E4B) else Color(0xFF6B5418), num = true, maxLines = 1)
+            }
+            Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(Color.White.copy(alpha = .7f))) {
+                Box(Modifier.fillMaxWidth((assigned.toFloat() / total.coerceAtLeast(1)).coerceIn(0f, 1f)).fillMaxHeight().clip(CircleShape).background(if (g) Color(0xFF1E9E57) else if (left < 0) Color(0xFFDC3B2F) else Color(0xFFF2B705)))
+            }
         }
         app.expenseslog.ui.l2.UnderKeyboard { CButton("Save split", ok) { onSave(parts.map { LedgerRepository.SplitPart(Money.parse(it.amount)!!, it.cat!!, it.sub) }) } }
     } } }

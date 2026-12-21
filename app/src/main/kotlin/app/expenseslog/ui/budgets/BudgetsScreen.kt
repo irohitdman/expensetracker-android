@@ -37,6 +37,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
@@ -107,6 +109,7 @@ fun BudgetsScreen(vm: KharchaViewModel, txns: List<TransactionEntity>, budgets: 
     var editing by remember { mutableStateOf(if (BudgetRequest.setOverall) BudgetEntity.OVERALL else null as String?) }
     LaunchedEffect(Unit) { BudgetRequest.setOverall = false }
     var forecast by remember { mutableStateOf(false) }
+    val fc = remember(txns, ym, today, historyStart) { if (ym == now) Budgets.forecast(txns, ym, today.dayOfMonth, historyStart) else null }
     val len = ym.lengthOfMonth()
     val left = if (ym == now) len - today.dayOfMonth + 1 else 0
 
@@ -123,7 +126,7 @@ fun BudgetsScreen(vm: KharchaViewModel, txns: List<TransactionEntity>, budgets: 
         }
     }
 
-    Column(Modifier.fillMaxSize().background(C.ground).verticalScroll(rememberScrollState()).statusBarsPadding().padding(top = 22.dp, bottom = 120.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    Column(Modifier.fillMaxSize().background(C.ground).statusBarsPadding().verticalScroll(rememberScrollState()).padding(top = 22.dp, bottom = 120.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         paceNow = Budgets.pace(ym, today)
         T("Budgets", 30, 600, ls = -0.03f, modifier = Modifier.padding(horizontal = 22.dp))
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
@@ -135,7 +138,7 @@ fun BudgetsScreen(vm: KharchaViewModel, txns: List<TransactionEntity>, budgets: 
             Arrow(L.KeyboardArrowRight, "Next month", canNext) { shownText = ym.plusMonths(1).toString() }
         }
         when {
-            overall != null -> OverallCard(overall, ym, today, txns, nowStat, past, next, { if (!past) editing = BudgetEntity.OVERALL }, { forecast = true }, ::setSame)
+            overall != null -> OverallCard(overall, fc, ym, today, txns, nowStat, past, next, { if (!past) editing = BudgetEntity.OVERALL }, { forecast = true }, ::setSame)
             next && nowStat.isNotEmpty() -> CarryCard(ym, now, nowStat, { carry(false) }, { carry(true) }) { editing = BudgetEntity.OVERALL }
             past -> Column(Modifier.padding(horizontal = 20.dp).fillMaxWidth().ccard(24, true).padding(18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 T("No budget was set for ${full(ym)}", 16, 600); T(Money.whole(spent.values.sum()) + " spent", 14, 400, T635)
@@ -148,7 +151,8 @@ fun BudgetsScreen(vm: KharchaViewModel, txns: List<TransactionEntity>, budgets: 
                 CButton("Set a budget", height = 48) { editing = BudgetEntity.OVERALL }
             }
         }
-        if (byCat.isNotEmpty()) {
+        val carrying = next && overall == null && nowStat.isNotEmpty()
+        if (byCat.isNotEmpty() && !carrying) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) { T("By category", 20, 600, ls = -0.02f); T("${byCat.size} of ${order.size} set", 13, 400, C.t3) }
             Column(Modifier.padding(horizontal = 22.dp).fillMaxWidth()) {
                 byCat.forEachIndexed { i, s -> CatRow(s, ym, Budgets.pace(ym, today).takeIf { ym == now }, past, next, i < byCat.lastIndex) { editing = s.key } }
@@ -171,12 +175,11 @@ fun BudgetsScreen(vm: KharchaViewModel, txns: List<TransactionEntity>, budgets: 
             past && overall != null -> "A finished month can’t be changed."
             past -> null
             next && overall != null -> "${full(ym)} starts at zero on the 1st. Tap a category to change its limit for ${full(ym)}."
-            next -> "Use it for every month turns on Same budget every month, so the coming months fill in by themselves. You can still change any one month."
             else -> null
         }
         if (foot != null) T(foot, 13, 400, C.t3, lh = 1.4f, modifier = Modifier.padding(horizontal = 24.dp))
     }
-    if (forecast && overall != null) ForecastSheet(overall, txns, ym, today) { forecast = false }
+    if (forecast && overall != null && fc != null) ForecastSheet(overall, fc, txns, ym, today) { forecast = false }
     editing?.let { key ->
         val hintYm = if (next) now else ym
         val ctx = statuses.firstOrNull { it.key == key }
@@ -192,10 +195,10 @@ private fun Arrow(icon: ImageVector, label: String, on: Boolean, onClick: () -> 
     Box(Modifier.size(44.dp).clip(CircleShape).clickable(enabled = on, onClick = onClick), contentAlignment = Alignment.Center) { Icon(icon, label, tint = if (on) C.ink else C.disabled, modifier = Modifier.size(22.dp)) }
 
 @Composable
-private fun OverallCard(s: BudgetStatus, ym: YearMonth, today: LocalDate, txns: List<TransactionEntity>, nowStat: List<BudgetStatus>, past: Boolean, next: Boolean, onEdit: () -> Unit, onForecast: () -> Unit, onSame: (Boolean) -> Unit) {
+private fun OverallCard(s: BudgetStatus, fc: app.expenseslog.data.Forecast?, ym: YearMonth, today: LocalDate, txns: List<TransactionEntity>, nowStat: List<BudgetStatus>, past: Boolean, next: Boolean, onEdit: () -> Unit, onForecast: () -> Unit, onSame: (Boolean) -> Unit) {
     val len = ym.lengthOfMonth(); val now = !past && !next
     val days = if (now) len - today.dayOfMonth + 1 else 0
-    val projected = if (now) s.spentPaise * len / today.dayOfMonth.coerceAtLeast(1) else s.spentPaise
+    val projected = fc?.projected ?: s.spentPaise
     val same = s.budget.onlyMonth == null
     val chip = when {
         past && s.over -> ChipData("Over budget", C.upBg, C.upFg)
@@ -241,7 +244,7 @@ private fun OverallCard(s: BudgetStatus, ym: YearMonth, today: LocalDate, txns: 
                 }
                 else -> {
                     val d = projected - s.budget.amountPaise
-                    GreyTile(Money.whole(projected), "Projected month ›", Money.whole(kotlin.math.abs(d)) + (if (d > 0) " over" else " under") + " at this pace", if (d > 0) X.over.fg else X.ink, Modifier.weight(1f).clickable(onClick = onForecast))
+                    GreyTile(Money.whole(projected), "Projected month ›", (if (fc?.early == true) "Early estimate, " else "") + Money.whole(kotlin.math.abs(d)) + (if (d > 0) " over" else " under") + " at this pace", if (d > 0) X.over.fg else X.ink, Modifier.weight(1f).clickable(onClick = onForecast))
                     GreyTile(if (s.over) "₹0" else Money.whole(s.leftPaise / days.coerceAtLeast(1)), "Per day left", if (days <= 1) "for today" else "for the $days days left", X.ink, Modifier.weight(1f))
                 }
             }
@@ -250,7 +253,7 @@ private fun OverallCard(s: BudgetStatus, ym: YearMonth, today: LocalDate, txns: 
     if (!past) Row(Modifier.padding(horizontal = 22.dp).fillMaxWidth().clickable { onSame(!same) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             T("Same budget every month", 15, 600, X.ink)
-            T(if (same) "The budget and category limits carry over each month." else "Off. Each month you choose: use last month’s budget or set a new one.", 13, 400, X.t2, lh = 1.4f)
+            T("The budget and category limits carry over each month.", 13, 400, X.t2, lh = 1.4f)
         }
         CSwitch(same, onSame)
     }
@@ -262,23 +265,30 @@ private fun GreyTile(value: String, k: String, sub: String, color: Color, modifi
         T(k, 13, 400, app.expenseslog.ui.l2.L2.t2); T(value, 18, 600, color, num = true, maxLines = 1); T(sub, 12, 400, app.expenseslog.ui.l2.L2.t2, lh = 1.35f)
     }
 
+/** 9.1b BUG-013: next month with Same budget every month off. One card, no category limits under it. */
 @Composable
 private fun CarryCard(ym: YearMonth, now: YearMonth, s: List<BudgetStatus>, onUse: () -> Unit, onEvery: () -> Unit, onNew: () -> Unit) {
     val o = s.firstOrNull { it.isOverall }
-    Column(Modifier.padding(horizontal = 20.dp).fillMaxWidth().ccard(24, true).padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        IconDisc(L.CalendarToday, C.soft, C.rust, 48, 22, 16)
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            T("No budget for ${full(ym)} yet", 20, 600, ls = -0.02f)
-            T("It starts on 1 ${short(ym)}. Carry ${full(now)}’s budget over, or set a new one.", 14, 400, T635, lh = 1.4f)
+    val X = app.expenseslog.ui.l2.L2
+    val dayName = ym.atDay(1).dayOfWeek.getDisplayName(JText.SHORT, Locale.ENGLISH)
+    Column(Modifier.padding(horizontal = 22.dp).fillMaxWidth().clip(RoundedCornerShape(32.dp)).background(X.grey).padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Box(Modifier.size(44.dp).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) { Icon(app.expenseslog.ui.l2.L2I.cal, null, tint = X.ink, modifier = Modifier.size(20.dp)) }
+        T("No budget for ${full(ym)} yet", 22, 600, X.ink, ls = -0.02f)
+        T("Same budget every month is off, so ${full(ym)} starts empty. It begins on $dayName 1 ${short(ym)}.", 15, 400, X.t2, lh = 1.5f, modifier = Modifier.offset(y = (-6).dp))
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color.White).padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            T("${full(now)}’s budget", 13, 400, X.t3)
+            if (o != null) T(Money.whole(o.budget.amountPaise) + " a month", 20, 600, X.ink, num = true)
+            val cats = s.filter { !it.isOverall }
+            if (cats.isNotEmpty()) T(cats.joinToString(" · ") { Catalog.categoryName(it.key) + " " + Money.whole(it.budget.amountPaise) }, 13, 400, X.t2, lh = 1.5f)
         }
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.line2).padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            T("${full(now)}’s budget", 13, 400, T635)
-            if (o != null) T(Money.whole(o.budget.amountPaise) + " a month", 18, 600, num = true)
-            T(s.filter { !it.isOverall }.joinToString(" · ") { Catalog.categoryName(it.key) + " " + Money.whole(it.budget.amountPaise) }, 13, 400, T635, lh = 1.35f)
+        Row(Modifier.fillMaxWidth().clickable(onClick = onEvery).padding(2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) { T("Every month", 15, 600, X.ink); T("Turns Same budget every month back on", 13, 400, X.t2) }
+            CSwitch(false) { onEvery() }
         }
-        Box(Modifier.fillMaxWidth().height(52.dp).clip(CircleShape).background(C.ink).clickable(onClick = onUse), contentAlignment = Alignment.Center) { T("Use ${full(now)}’s budget", 16, 600, C.white) }
-        CButton("Use it for every month", height = 52, onClick = onEvery)
-        T("Set a new budget", 15, 600, C.rust, align = TextAlign.Center, modifier = Modifier.fillMaxWidth().clickable(onClick = onNew).padding(10.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            app.expenseslog.ui.l2.L2Button(if (o != null) "Use ${Money.whole(o.budget.amountPaise)} for ${full(ym)}" else "Use ${full(now)}’s budget", onClick = onUse)
+            Box(Modifier.fillMaxWidth().height(48.dp).clip(CircleShape).clickable(onClick = onNew), contentAlignment = Alignment.Center) { T("Set a new budget", 16, 600, X.ink) }
+        }
     }
 }
 
@@ -338,7 +348,7 @@ fun SetBudgetSheet(key: String, ym: YearMonth, existing: BudgetEntity?, hint: St
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                 Row(Modifier.clip(RoundedCornerShape(16.dp)).background(if (typing) C.soft else Color.Transparent).clickable { typing = true; draft = rupees.toString() }.padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.Bottom) {
                     T("₹", 26, 500, T635, modifier = Modifier.padding(bottom = 6.dp, end = 4.dp))
-                    T(Money.group(shown), 46, 600, ls = -0.03f, num = true)
+                    T(Money.group(shown), 48, 600, ls = -0.03f, num = true)
                     if (typing) Box(Modifier.padding(start = 2.dp, bottom = 8.dp).width(2.dp).height(38.dp).background(C.orange))
                 }
             }
@@ -453,13 +463,14 @@ fun budgetHint(txns: List<TransactionEntity>, ym: YearMonth, key: String, histor
 
 /** 9.2 Budget forecast, with the row 14 opening animation (about 1.5 s). */
 @Composable
-private fun ForecastSheet(s: BudgetStatus, txns: List<TransactionEntity>, ym: YearMonth, today: LocalDate, onClose: () -> Unit) {
+private fun ForecastSheet(s: BudgetStatus, fc: app.expenseslog.data.Forecast, txns: List<TransactionEntity>, ym: YearMonth, today: LocalDate, onClose: () -> Unit) {
+    var how by remember { mutableStateOf(false) }
     val days = ym.lengthOfMonth()
     val upto = if (YearMonth.from(today) == ym) today.dayOfMonth else days
     val byDay = remember(txns, ym) { txns.filter { Ledger.isSpend(it) && YearMonth.from(Ledger.day(it)) == ym }.groupBy { Ledger.day(it).dayOfMonth }.mapValues { (_, v) -> v.sumOf { it.amountPaise } } }
     val cum = (1..upto).runningFold(0L) { acc, d -> acc + (byDay[d] ?: 0L) }.drop(1)
     val spent = cum.lastOrNull() ?: 0L
-    val projected = if (upto > 0) spent * days / upto else spent
+    val projected = fc.projected
     val budget = s.budget.amountPaise
     val prev = ym.minusMonths(1)
     val prevByNow = txns.filter { Ledger.isSpend(it) && YearMonth.from(Ledger.day(it)) == prev && Ledger.day(it).dayOfMonth <= upto }.sumOf { it.amountPaise }
@@ -473,18 +484,22 @@ private fun ForecastSheet(s: BudgetStatus, txns: List<TransactionEntity>, ym: Ye
     fun Modifier.rise(i: Int) = graphicsLayer { val p = ease(300 + 70 * i, 460); alpha = p; translationY = (1f - p) * 18.dp.toPx() }
     fun n(v: Long, p: Float) = (v * p).toLong()
     KSheet(onClose) { CanvasSized { Column(Modifier.clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { scope.launch { clock.snapTo(1600f) } }, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.fillMaxWidth().padding(top = 6.dp), contentAlignment = Alignment.Center) {
-            T(full(ym) + " forecast", 17, 600)
-            Box(Modifier.align(Alignment.CenterEnd).size(44.dp).clip(CircleShape).background(C.line2).clickable(onClick = onClose), contentAlignment = Alignment.Center) { Icon(L.Close, "Close", tint = C.ink, modifier = Modifier.size(18.dp)) }
+        // 9.2: the title names the day; (i) opens How the forecast works (9.2c).
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            T(full(ym) + " forecast · $upto of $days days", 17, 600, maxLines = 1, minSize = 13, modifier = Modifier.weight(1f, fill = false))
+            Box(Modifier.size(36.dp).clip(CircleShape).clickable { how = true }.semantics { contentDescription = "How the forecast works" }, contentAlignment = Alignment.Center) {
+                Box(Modifier.size(20.dp).border(1.5.dp, C.t3, CircleShape), contentAlignment = Alignment.Center) { T("i", 12, 700, C.t3) } }
+            Spacer(Modifier.weight(1f))
+            Box(Modifier.size(44.dp).clip(CircleShape).background(app.expenseslog.ui.l2.L2.grey).clickable(onClick = onClose), contentAlignment = Alignment.Center) { Icon(app.expenseslog.ui.l2.L2I.close, "Close", tint = C.ink, modifier = Modifier.size(18.dp)) }
         }
         val c1 = ease(300, 1100)
         Column(Modifier.fillMaxWidth().rise(0), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             T(Money.whole(n(projected, c1)), 46, 600, ls = -0.03f, num = true, minSize = 26)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                T("$upto of $days days", 14, 400, T635)
-                if (prevByNow > 0) StatusChip(chipVs(n(spent - prevByNow, c1), short(prev) + " by now"))
-            }
-            T("If you keep spending at this pace, ${full(ym)} ends about " + Money.whole(n(kotlin.math.abs(budget - projected), c1)) + (if (projected <= budget) " under" else " over") + " your " + Money.whole(budget) + " budget.", 14, 400, C.ink, align = TextAlign.Center, lh = 1.4f, modifier = Modifier.padding(horizontal = 16.dp))
+            if (fc.early) Box(Modifier.height(26.dp).clip(CircleShape).background(app.expenseslog.ui.l2.L2.grey).padding(horizontal = 10.dp), contentAlignment = Alignment.Center) { T("Early estimate", 12, 600, C.ink) }
+            val vs = if (prevByNow > 0) spent - prevByNow else null
+            T("At this pace ${full(ym)} ends about " + Money.whole(n(kotlin.math.abs(budget - projected), c1)) + (if (projected <= budget) " under" else " over") + " your " + Money.whole(budget) + " budget." +
+                (if (vs != null && vs != 0L) " That’s " + Money.whole(kotlin.math.abs(vs)) + (if (vs < 0) " less" else " more") + " than ${full(prev)} by this day." else ""), 14, 400, C.ink, align = TextAlign.Center, lh = 1.4f, modifier = Modifier.padding(horizontal = 16.dp))
+            T(forecastBasis(fc, upto), 13, 400, T635, align = TextAlign.Center, lh = 1.4f, modifier = Modifier.padding(horizontal = 16.dp))
         }
         val top = maxOf(budget, projected, 1L) * 1.08f
         Canvas(Modifier.fillMaxWidth().height(150.dp).rise(1)) {
@@ -513,6 +528,7 @@ private fun ForecastSheet(s: BudgetStatus, txns: List<TransactionEntity>, ym: Ye
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { FTile("Left to spend", n((budget - spent).coerceAtLeast(0), c2), Modifier.weight(1f)); FTile("Per day left", n(if (daysLeft > 0) ((budget - spent) / daysLeft).coerceAtLeast(0) else 0, c2), Modifier.weight(1f)) }
         }
     } } }
+    if (how) ForecastHowSheet(fc, ym, upto) { how = false }
 }
 
 @Composable
@@ -521,3 +537,34 @@ private fun Legend(c: Color, label: String) = Row(verticalAlignment = Alignment.
 @Composable
 private fun FTile(k: String, v: Long, modifier: Modifier) =
     Column(modifier.clip(RoundedCornerShape(18.dp)).background(Color(0xFFF7F5F2)).padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) { T(k, 13, 400, T635); T(Money.whole(v), 22, 600, num = true) }
+
+private fun ordinal(n: Int) = "$n" + if (n % 100 in 11..13) "th" else when (n % 10) { 1 -> "st"; 2 -> "nd"; 3 -> "rd"; else -> "th" }
+private fun monthList(ms: List<YearMonth>): String { val n = ms.map { full(it) }; return if (n.size <= 1) n.joinToString() else n.dropLast(1).joinToString(", ") + " and " + n.last() }
+
+/** The one line under the forecast that says what it is based on. */
+private fun forecastBasis(fc: app.expenseslog.data.Forecast, upto: Int): String = when {
+    fc.early -> "Early estimate: there’s no full month of history yet, so big one-off spends count once and only everyday spending is projected."
+    fc.months.size == 1 -> "Based on how much of ${full(fc.months[0])} you had spent by the ${ordinal(upto)}."
+    else -> "Based on how much of the month you usually spend by the ${ordinal(upto)}, from ${full(fc.months.first())} to ${full(fc.months.last())}."
+}
+
+/** 9.2c How the forecast works: the usual share by this day, what it means for this month, and the early-months rule. */
+@Composable
+private fun ForecastHowSheet(fc: app.expenseslog.data.Forecast, ym: YearMonth, upto: Int, onClose: () -> Unit) {
+    KSheet(onClose) { CanvasSized { Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        app.expenseslog.ui.l2.L2SheetHead("How the forecast works", null, onClose)
+        if (fc.share != null && fc.months.isNotEmpty()) Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(app.expenseslog.ui.l2.L2.grey).padding(18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            T("By the ${ordinal(upto)} you usually have spent", 14, 400, app.expenseslog.ui.l2.L2.t2)
+            T("${Math.round(fc.share * 100)}% of your month", 28, 600, C.ink, ls = -0.02f, num = true)
+            T("from " + monthList(fc.months), 13, 400, app.expenseslog.ui.l2.L2.t2)
+        }
+        if (fc.share != null) BoldTail("You’ve spent ${Money.whole(fc.spent)} so far. If ${full(ym)} goes like your usual months, it ends near ", Money.whole(fc.projected), ".")
+        BoldTail("In your first months there’s no history yet. Then rent, EMIs and other big one-off spends are counted once, only your everyday spending is projected, and the forecast is marked ", "Early estimate", ". It gets accurate after about 3 months.")
+        app.expenseslog.ui.l2.L2Button("Got it", onClick = onClose)
+    } } }
+}
+
+@Composable
+private fun BoldTail(a: String, b: String, c: String) = androidx.compose.material3.Text(buildAnnotatedString {
+    append(a); withStyle(androidx.compose.ui.text.SpanStyle(color = C.ink, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)) { append(b) }; append(c)
+}, color = app.expenseslog.ui.l2.L2.t2, style = androidx.compose.ui.text.TextStyle(fontFamily = app.expenseslog.ui.theme.Geist, fontSize = 15.sp, lineHeight = 22.sp, fontFeatureSettings = app.expenseslog.ui.theme.TNUM))

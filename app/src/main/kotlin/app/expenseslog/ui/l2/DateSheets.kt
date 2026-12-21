@@ -64,7 +64,8 @@ fun DaySheet(initial: LocalDate, title: String = "When was it?", sub: String = "
             Row { listOf("M", "T", "W", "T", "F", "S", "S").forEach { T(it, 12, 400, L2.t3, align = TextAlign.Center, modifier = Modifier.weight(1f)) } }
             val lead = ym.atDay(1).dayOfWeek.value - DayOfWeek.MONDAY.value
             val cells = List(lead) { null } + (1..ym.lengthOfMonth()).map { ym.atDay(it) }
-            cells.chunked(7).forEach { week ->
+            // BUG-021: always six rows so the sheet keeps its height from month to month.
+            (cells + List(42 - cells.size) { null }).chunked(7).forEach { week ->
                 Row {
                     week.forEach { d ->
                         Box(Modifier.weight(1f).height(44.dp), contentAlignment = Alignment.Center) {

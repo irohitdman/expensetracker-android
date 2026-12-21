@@ -265,16 +265,13 @@ private fun FilterSheet(all: List<TransactionEntity>, searched: List<Transaction
                 Fc("Last month", L.CalendarToday, C.ink, range == lastM) { setRange(lastM) }
                 Fc("Last 3 months", L.CalendarToday, C.ink, range == last3) { setRange(last3) }
                 val custom = f.from != null && range != thisM && range != lastM && range != last3
-                Fc(if (custom) Dates.dayMonth(f.from!!) + " – " + Dates.dayMonth(f.to ?: f.from!!) else "Pick dates", L.CalendarToday, C.ink, custom) { picking = true }
+                Fc(if (custom) app.expenseslog.ui.spending.rangeText(f.from!!, f.to ?: f.from!!, today) else "Pick dates", L.CalendarToday, C.ink, custom) { picking = true }
             }
         }
         CButton(if (q.isEmpty()) "Show $n transaction" + (if (n == 1) "" else "s") else "Show $n of ${searched.size} result" + if (searched.size == 1) "" else "s") { onApply(f) }
     } } }
-    if (picking) {
-        val st = rememberDateRangePickerState(f.from?.atStartOfDay()?.toInstant(ZoneOffset.UTC)?.toEpochMilli(), f.to?.atStartOfDay()?.toInstant(ZoneOffset.UTC)?.toEpochMilli())
-        fun d(m: Long?) = m?.let { Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate() }
-        DatePickerDialog(onDismissRequest = { picking = false }, confirmButton = { TextButton({ val a = d(st.selectedStartDateMillis); f = f.copy(from = a, to = d(st.selectedEndDateMillis) ?: a); picking = false }) { Text("Show", color = C.ink) } }) { DateRangePicker(st, Modifier.height(480.dp)) }
-    }
+    // The same Pick dates sheet as Spending (8.2), not Android's date dialog.
+    if (picking) app.expenseslog.ui.spending.DatePickerSheet(f.from ?: today.withDayOfMonth(1), f.to ?: today, today, remember(all) { all.minOfOrNull { Ledger.day(it) } }, { picking = false }) { a, b -> f = f.copy(from = a, to = b); picking = false }
 }
 
 private fun incomeIcon(name: String): ImageVector = when (name) { "Salary" -> modeIconVector("banknote"); "Refund", "Cashback" -> modeIconVector("repeat"); "Gift" -> modeIconVector("gift"); "Interest" -> modeIconVector("coins"); "Sold" -> iconVector("tag"); else -> L.MoreHoriz }

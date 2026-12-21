@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -78,7 +79,7 @@ fun ToCheckScreen(vm: KharchaViewModel, pending: List<TransactionEntity>, manual
         return@CanvasSized
     }
 
-    Column(Modifier.fillMaxSize().background(Color.White).verticalScroll(rememberScrollState()).statusBarsPadding().navigationBarsPadding().padding(start = 22.dp, end = 22.dp, top = 22.dp, bottom = 32.dp),
+    Column(Modifier.fillMaxSize().background(Color.White).statusBarsPadding().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(start = 22.dp, end = 22.dp, top = 22.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         L2Header("To check", "${open.size} spend" + (if (open.size == 1) "" else "s") + " · " + Money.whole(total), close = false, onBack = onBack)
         Spacer(Modifier.height(8.dp))
@@ -202,7 +203,9 @@ private fun MiniChip(text: String, on: Boolean, onClick: () -> Unit) =
 /** Tiles in rows of 4, then the picked category's types on a panel in its tint. Shared by every category sheet. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun CatPicker(cats: List<app.expenseslog.data.CategoryEntity>, cat: String?, sub: String?, onCat: (String) -> Unit, onSub: (String) -> Unit, onNew: (() -> Unit)? = null) {
+fun CatPicker(cats: List<app.expenseslog.data.CategoryEntity>, cat: String?, sub: String?, onCat: (String) -> Unit, onSub: (String) -> Unit, onNew: (() -> Unit)? = null, newSub: Boolean = onNew != null) {
+    var makingSub by remember { mutableStateOf(false) }
+    if (makingSub && cat != null) app.expenseslog.ui.settings.NewSubcategoryHere(cat, { makingSub = false }) { k -> makingSub = false; onSub(k) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         // F9: with [onNew], the grid ends on a grey "New" tile.
         (if (onNew != null) cats + null else cats).chunked(4).forEach { row ->
@@ -218,7 +221,7 @@ fun CatPicker(cats: List<app.expenseslog.data.CategoryEntity>, cat: String?, sub
                     }
                     val on = c.key == cat
                     val s = RoundedCornerShape(20.dp)
-                    Column(Modifier.weight(1f).clip(s).background(catSoft(c.key)).then(if (on) Modifier.border(2.dp, L2.ink, s) else Modifier).clickable { onCat(c.key) }
+                    Column(Modifier.weight(1f).clip(s).background(catSoft(c.key)).then(if (on) Modifier.border(2.dp, catColor(c.key), s) else Modifier).semantics { selected = on }.clickable { onCat(c.key) }
                         .padding(start = 4.dp, end = 4.dp, top = 12.dp, bottom = 10.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Box(Modifier.size(36.dp).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) { Icon(iconVector(Catalog.icon(c.key)), null, tint = catColor(c.key), modifier = Modifier.size(18.dp)) }
                         T(c.name, 12, 600, L2.ink, maxLines = 1)
@@ -227,13 +230,21 @@ fun CatPicker(cats: List<app.expenseslog.data.CategoryEntity>, cat: String?, sub
                 repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
-        if (cat != null && cats.any { it.key == cat } && Catalog.subs(cat).isNotEmpty()) Column(Modifier.padding(top = 6.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(lerp(catSoft(cat), Color.White, .1f)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (cat != null && cats.any { it.key == cat } && (Catalog.subs(cat).isNotEmpty() || newSub)) Column(Modifier.padding(top = 6.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(lerp(catSoft(cat), Color.White, .1f)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             T(Catalog.categoryName(cat) + " › pick a subcategory", 13, 600, catText(cat))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Catalog.subs(cat).forEach { s ->
                     val on = s.key == sub
-                    Box(Modifier.height(34.dp).clip(CircleShape).background(if (on) L2.ink else Color.White).clickable { onSub(s.key) }.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.height(34.dp).clip(CircleShape).background(if (on) L2.ink else Color.White).clickable { onSub(s.key) }.semantics { selected = on }.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
                         T(s.name, 13, 500, if (on) Color.White else L2.ink, maxLines = 1)
+                    }
+                }
+                // F15: "+ New" (dashed, in the category's colour) opens New subcategory; it comes back picked.
+                if (newSub) {
+                    val fg = catText(cat)
+                    Row(Modifier.height(34.dp).clip(CircleShape).border(1.5.dp, fg, CircleShape).clickable { makingSub = true }.semantics { contentDescription = "New subcategory" }.padding(start = 10.dp, end = 13.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Icon(L2I.plus, null, tint = fg, modifier = Modifier.size(14.dp)); T("New", 13, 600, fg, maxLines = 1)
                     }
                 }
             }

@@ -125,13 +125,15 @@ object Notifications {
             .setWhen(System.currentTimeMillis()).setShowWhen(true)
         if (known) {
             // 5.1: Change and Not a spend first, Approve last (the ink button on the board).
-            b.addAction(action(if (txn.subcategoryKey == null) "Pick a subcategory" else "Change", change))
+            b.addAction(action("Change", change)) // 3.4: short labels, so none is cut off
             b.addAction(action("Not a spend", broadcast(context, id * 10 + 2, ACTION_NOT_SPEND, txn.id)))
             if (txn.subcategoryKey != null) b.addAction(action("Approve", broadcast(context, id * 10 + 1, ACTION_APPROVE, txn.id)))
         } else {
             // No category: the two best guesses as one-tap answers, then More…
             txn.suggestions.split(',').filter { it.isNotBlank() }.take(2).forEachIndexed { i, sub ->
-                val label = (Catalog.subName(sub) ?: sub) + " · " + Catalog.categoryName(Catalog.categoryOfSub(sub))
+                // 3.4: "Auto · Transport" when it fits on a button, else just "Auto".
+                val short = Catalog.subName(sub) ?: sub
+                val label = (short + " · " + Catalog.categoryName(Catalog.categoryOfSub(sub))).let { if (it.length <= 18) it else short }
                 b.addAction(action(label, broadcast(context, id * 10 + 3 + i, ACTION_GUESS, txn.id) {
                     putExtra(EXTRA_CAT, Catalog.categoryOfSub(sub)); putExtra(EXTRA_SUB, sub)
                 }))

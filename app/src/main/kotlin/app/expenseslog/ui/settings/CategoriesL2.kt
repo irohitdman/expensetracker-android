@@ -82,7 +82,7 @@ fun CategoriesScreen(vm: KharchaViewModel, onBack: () -> Unit, onOpen: (String) 
     val hidden = cats.filter { it.hidden } + Catalog.system(includeHidden = true).filter { it.key == "uncategorized" }
     val subCount = shown.sumOf { Catalog.subs(it.key).size }
     Column(Modifier.fillMaxSize().background(Color.White)) {
-    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).statusBarsPadding().padding(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 24.dp)) {
+    Column(Modifier.weight(1f).statusBarsPadding().verticalScroll(rememberScrollState()).padding(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 24.dp)) {
         L2Header("Categories", "${shown.size} categories · $subCount subcategories", close = false, onBack = onBack)
         Spacer(Modifier.height(16.dp))
         T("Drag to reorder. Tap one to change its name, icon or subcategories, or to hide it: hidden ones stay on old spends but aren’t offered for new ones.", 14, 400, L2.t2, lh = 1.5f)
@@ -93,6 +93,8 @@ fun CategoriesScreen(vm: KharchaViewModel, onBack: () -> Unit, onOpen: (String) 
         if (hidden.isNotEmpty()) {
             Spacer(Modifier.height(24.dp))
             T("Hidden", 13, 600, L2.t2)
+            // M3: what happens to spends in a hidden category.
+            T("They don’t show when you pick a category. Spends already in them stay there and still count.", 13, 400, L2.t3, lh = 1.4f, modifier = Modifier.padding(top = 2.dp))
             Spacer(Modifier.height(6.dp))
             hidden.forEach { c ->
                 Row(Modifier.fillMaxWidth().clickable(enabled = c.key != "uncategorized") { editing = c.key }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -146,7 +148,7 @@ fun CategoryEditScreen(vm: KharchaViewModel, key: String, onBack: () -> Unit) = 
     val shown = subs.filter { !it.hidden }; val hidden = subs.filter { it.hidden }
     var renaming by remember { mutableStateOf<CategoryEntity?>(null) }
     var adding by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().background(Color.White).verticalScroll(rememberScrollState()).statusBarsPadding().navigationBarsPadding().padding(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 40.dp)) {
+    Column(Modifier.fillMaxSize().background(Color.White).statusBarsPadding().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 40.dp)) {
         L2Header(cat.name, subsLine(key), close = false, onBack = onBack)
         Spacer(Modifier.height(16.dp))
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(L2.grey).padding(20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -229,6 +231,36 @@ fun NewCategoryHere(onClose: () -> Unit, onMade: (String) -> Unit) {
     }
 }
 
+/** F15 (5.6d, 5.6e): a subcategory made from inside a picker. It takes its category's icon and colour; [onMade] gets its key. */
+@Composable
+fun NewSubcategoryHere(cat: String, onClose: () -> Unit, onMade: (String) -> Unit) {
+    val repo = (androidx.compose.ui.platform.LocalContext.current.applicationContext as app.expenseslog.ExpensesApp).repository
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var name by remember { mutableStateOf("") }
+    val catName = Catalog.categoryName(cat)
+    val fg = app.expenseslog.ui.kit.catText(cat)
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(Unit) { kotlinx.coroutines.delay(350); runCatching { focus.requestFocus() } }
+    val ok = name.isNotBlank() && !busy
+    fun make() { if (!ok) return; busy = true; scope.launch {
+        val key = repo.addSubcategory(cat, name.trim())
+        if (key != null) { kotlinx.coroutines.withTimeoutOrNull(2000) { snapshotFlow { Catalog.subs(cat).any { it.key == key } }.first { it } }; onMade(key) } else onClose()
+    } }
+    KSheet(onClose) { CanvasSized { Column(Modifier.imePadding(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        app.expenseslog.ui.l2.L2SheetHead("New subcategory", "Under $catName", onClose)
+        Box(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
+            Row(Modifier.height(40.dp).clip(CircleShape).background(catSoft(cat)).padding(start = 6.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.size(28.dp).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) { Icon(iconVector(Catalog.icon(cat)), null, tint = catColor(cat), modifier = Modifier.size(15.dp)) }
+                T("$catName › " + name.trim().ifEmpty { "New" }, 15, 600, fg, maxLines = 1)
+            }
+        }
+        app.expenseslog.ui.l2.L2Field(name, { name = it.take(30) }, "Like Snacks or Parking", fieldLabel = "Name", focusRequester = focus, onDone = { make() })
+        T("It takes the icon and colour of $catName. You can rename or hide it later in Categories.", 13, 400, L2.t2, lh = 1.4f)
+        L2Button(if (name.isBlank()) "Add subcategory" else "Add " + name.trim(), enabled = ok) { make() }
+    } } }
+}
+
 /**
  * The one category form (P4), for New and Edit: a live preview, the name, an icon, a colour and the
  * subcategories. Only the name is needed. Taking a subcategory off an existing category hides it, so past
@@ -276,7 +308,7 @@ fun CategoryForm(cat: CategoryEntity?, onClose: () -> Unit, onSave: (name: Strin
                 row.forEach { ic ->
                     val on = ic == icon
                     Box(Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(14.dp)).background(if (on) tint else L2.grey)
-                        .then(if (on) Modifier.border(2.dp, L2.ink, RoundedCornerShape(14.dp)) else Modifier).clickable { icon = ic }.semantics { contentDescription = "Icon $ic" + if (on) ", picked" else "" }, contentAlignment = Alignment.Center) {
+                        .then(if (on) Modifier.border(2.dp, fg, RoundedCornerShape(14.dp)) else Modifier).clickable { icon = ic }.semantics { contentDescription = "Icon $ic" + if (on) ", picked" else "" }, contentAlignment = Alignment.Center) {
                         Icon(iconVector(ic), null, tint = if (on) fg else L2.t2, modifier = Modifier.size(20.dp))
                     }
                 }
@@ -285,7 +317,7 @@ fun CategoryForm(cat: CategoryEntity?, onClose: () -> Unit, onSave: (name: Strin
             Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                 colours.forEachIndexed { i, c ->
                     val on = c == color
-                    Box(Modifier.size(38.dp).clip(CircleShape).then(if (on) Modifier.border(2.dp, L2.ink, CircleShape).padding(4.dp) else Modifier).clip(CircleShape).background(Color(c)).clickable { color = c }.semantics { contentDescription = "Colour ${i + 1}" + if (on) ", picked" else "" })
+                    Box(Modifier.size(38.dp).clip(CircleShape).then(if (on) Modifier.border(2.dp, Color(c), CircleShape).padding(4.dp) else Modifier).clip(CircleShape).background(Color(c)).clickable { color = c }.semantics { contentDescription = "Colour ${i + 1}" + if (on) ", picked" else "" })
                 }
             }
             Row { T("Subcategories", 13, 600, L2.t3); T(" · optional", 13, 400, L2.t3) }
