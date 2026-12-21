@@ -111,52 +111,49 @@ fun SettingsScreen(
     onLegal: (String) -> Unit = {},
     onDeleteAll: () -> Unit = {},
     onImport: () -> Unit = {},
+    rulesLabel: String? = null,
 ) {
     var soon by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     var reminderSheet by remember { mutableStateOf(false) }
-    val reminderLabel = app.expenseslog.ui.settings.timeLabel(LocalContext.current.let { (it.applicationContext as app.expenseslog.ExpensesApp).prefs.reminderMinutes })
-    // B13 (11.1c "backup first", decided 1 Dec): compact rows on the white page, no cards or dividers;
-    // Your data opens with the backup card.
+    val appPrefs = (LocalContext.current.applicationContext as app.expenseslog.ExpensesApp).prefs
+    val reminderLabel = app.expenseslog.ui.settings.timeLabel(appPrefs.reminderMinutes)
+    val eveningReminder = appPrefs.eveningReminder
+    // Settings option C (picked 20 Dec): grey #F6F7F9 r20 panels of rows with white circle icons, title and
+    // subtitle, chevrons and hairlines on the text part only. Backup is a row in Your data.
     val backedUp = backupLabel.startsWith("Last")
+    val lockSub = when (state.lockLabel) { "Fingerprint" -> "Fingerprint, falls back to your PIN"; "PIN" -> "Your PIN"; else -> "Off" }
     app.expenseslog.ui.canvas.CanvasSized { LazyColumn(Modifier.fillMaxSize().background(Color.White), contentPadding = contentPadding) {
         item {
-            app.expenseslog.ui.canvas.T("Settings", 30, 600, ls = -0.03f, modifier = Modifier.statusBarsPadding().padding(start = 22.dp, top = 22.dp, bottom = 6.dp))
-            Group("Tracking") {
-                CRow(if (manual) SI.manual else SI.sms, "How you add spends", if (manual) "Added by you" else if (state.smsOn) "From bank SMS" else "SMS off", onSms)
-                if (manual) CRow(SI.alarm, "Daily reminder", if (dailyReminder) reminderLabel else "Off") { reminderSheet = true }
-                else CRow(SI.bell, "New spends", if (state.newSpends.startsWith("Ask only")) "When unsure" else "Every spend", onAlerts)
-            }
-            Group("Sorting") {
-                CRow(SI.grid, "Categories", "$categoryCount", onCategories)
-                CRow(SI.wallet, "Payment modes", paymentModesLabel.substringBefore(" modes").substringBefore(" ·"), onPaymentModes)
-                CRow(SI.wand, "Rules", "$ruleCount", onRules)
-            }
-            Group("Privacy") { CRow(SI.lock, "App lock", state.lockLabel ?: "Off") { onLock(true) } }
-            Group("Your data") {
-                Column(Modifier.padding(top = 6.dp, bottom = 6.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Color(0xFFF1F2F4)).padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(Color.White), contentAlignment = Alignment.Center) { Icon(SI.cloud, null, tint = Color(0xFF14171C), modifier = Modifier.size(20.dp)) }
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            app.expenseslog.ui.canvas.T(if (backedUp) "Backed up to Google Drive" else "Backup is off", 16, 600, Color(0xFF14171C))
-                            app.expenseslog.ui.canvas.T(if (backedUp) backupLabel else "Your spends live only on this phone.", 13, 400, Color(0xFF5A6271), lh = 1.4f)
-                        }
-                        if (backedUp) Box(Modifier.height(36.dp).clip(CircleShape).background(Color.White).clickable(onClick = onBackup).padding(horizontal = 14.dp), contentAlignment = Alignment.Center) { app.expenseslog.ui.canvas.T("Back up now", 14, 600, Color(0xFF14171C)) }
-                    }
-                    if (!backedUp) Box(Modifier.fillMaxWidth().height(46.dp).clip(CircleShape).background(Color(0xFF14171C)).clickable(onClick = onBackup), contentAlignment = Alignment.Center) { app.expenseslog.ui.canvas.T("Back up to Google Drive", 15, 600, Color.White) }
+            Column(Modifier.statusBarsPadding().padding(start = 18.dp, end = 18.dp, top = 22.dp), verticalArrangement = Arrangement.spacedBy(30.dp)) {
+                app.expenseslog.ui.canvas.T("Settings", 30, 600, ls = -0.03f, lh = 1.1f, modifier = Modifier.padding(horizontal = 4.dp))
+                PanelGroup("Tracking") {
+                    PRow(if (manual) SI.manual else SI.sms, "How you add spends",
+                        if (manual) "Added by you · SMS reading is off" else if (state.smsOn) "From bank SMS · ${state.monthsImported} month" + (if (state.monthsImported == 1) "" else "s") + " imported · ${state.banks} bank" + (if (state.banks == 1) "" else "s") else "SMS reading is off", first = true, onClick = onSms)
+                    if (manual) PRow(SI.alarm, "Daily reminder", if (dailyReminder) "Every day at $reminderLabel, if nothing was added" else "Off") { reminderSheet = true }
+                    else PRow(SI.bell, "New spends", (if (state.newSpends.startsWith("Ask only")) "Ask only when unsure" else "Ask each time") + (if (eveningReminder) " · reminder at $reminderLabel" else ""), onClick = onAlerts)
                 }
-                CRow(SI.export, "Export", "Excel, CSV, PDF", onExport)
-                CRow(SI.import, "Import", null, onImport)
-                CRow(SI.trash, "Delete all my data", null, color = Color(0xFFB42318)) { confirmDelete = true }
-            }
-            Column(Modifier.fillMaxWidth().padding(top = 28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                app.expenseslog.ui.l2.KharchaMark(32.dp)
-                app.expenseslog.ui.canvas.T("Kharcha", 22, 600, ls = -0.03f)
-                app.expenseslog.ui.canvas.T("Version " + app.expenseslog.BuildConfig.VERSION_NAME + " (" + app.expenseslog.BuildConfig.VERSION_CODE + ")", 12, 400, Color(0xFF6B7280))
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    listOf("Privacy" to "privacy", "Terms" to "terms", "Delete your data" to "delete").forEachIndexed { i, (l, k) ->
-                        if (i > 0) app.expenseslog.ui.canvas.T("·", 12, 400, Color(0xFF8E95A2))
-                        app.expenseslog.ui.canvas.T(l, 12, 500, Color(0xFF5A6271), modifier = Modifier.clip(CircleShape).clickable { onLegal(k) }.padding(horizontal = 4.dp, vertical = 8.dp))
+                PanelGroup("Sorting") {
+                    PRow(SI.grid, "Categories", "$categoryCount categor" + (if (categoryCount == 1) "y" else "ies") + " · $subCount subcategor" + (if (subCount == 1) "y" else "ies"), first = true, onClick = onCategories)
+                    PRow(SI.wallet, "Payment modes", paymentModesLabel, onClick = onPaymentModes)
+                    PRow(SI.wand, "Rules", rulesLabel ?: ("$ruleCount rule" + if (ruleCount == 1) "" else "s"), onClick = onRules)
+                }
+                PanelGroup("Privacy") { PRow(SI.lock, "App lock", lockSub, first = true) { onLock(true) } }
+                PanelGroup("Your data", if (backedUp) "On this phone, with a copy on Google Drive." else "On this phone only. Google Drive backup is off.") {
+                    PRow(SI.export, "Export", "Excel, CSV or PDF report", first = true, onClick = onExport)
+                    PRow(SI.import, "Import", "A Kharcha Excel file, or another app's data", onClick = onImport)
+                    PRow(SI.cloud, "Google Drive backup", if (backedUp) backupLabel else "Off", onClick = onBackup)
+                    PRow(SI.trash, "Delete all my data", "Wipes every spend, rule and setting from this phone", danger = true) { confirmDelete = true }
+                }
+                Column(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    app.expenseslog.ui.l2.KharchaMark(34.dp)
+                    app.expenseslog.ui.canvas.T("Kharcha", 22, 600, ls = -0.03f)
+                    app.expenseslog.ui.canvas.T("Version " + app.expenseslog.BuildConfig.VERSION_NAME + " (" + app.expenseslog.BuildConfig.VERSION_CODE + ")", 12, 400, Color(0xFF6B7280))
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        listOf("Privacy" to "privacy", "Terms" to "terms", "Delete your data" to "delete").forEachIndexed { i, (l, k) ->
+                            if (i > 0) app.expenseslog.ui.canvas.T("·", 12, 400, Color(0xFF8E95A2))
+                            app.expenseslog.ui.canvas.T(l, 12, 500, Color(0xFF5A6271), modifier = Modifier.clip(CircleShape).clickable { onLegal(k) }.padding(horizontal = 4.dp, vertical = 8.dp))
+                        }
                     }
                 }
             }
@@ -185,6 +182,47 @@ fun SettingsScreen(
             containerColor = K.card,
         )
     }
+}
+
+/** Settings C group: 14/600 grey heading (and optional sub line), then a #F6F7F9 r20 panel of rows. */
+@Composable
+internal fun PanelGroup(title: String, sub: String? = null, content: @Composable () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            app.expenseslog.ui.canvas.T(title, 14, 600, Color(0xFF5A6271))
+            if (sub != null) app.expenseslog.ui.canvas.T(sub, 13, 400, Color(0xFF6B7280), lh = 1.4f)
+        }
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color(0xFFF6F7F9))) { content() }
+    }
+}
+
+/** Settings C row: 40 dp white circle icon, 16/600 title, 13 grey subtitle, chevron; the hairline sits on the text part only. */
+@Composable
+internal fun PRow(icon: ImageVector, title: String, sub: String?, first: Boolean = false, danger: Boolean = false, trailing: (@Composable () -> Unit)? = null, onClick: (() -> Unit)?) {
+    val red = Color(0xFFB42318)
+    Row(Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Box(Modifier.padding(vertical = 13.dp).size(40.dp).clip(CircleShape).background(if (danger) Color(0xFFFCE9E6) else Color.White), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = if (danger) red else Color(0xFF14171C), modifier = Modifier.size(19.dp))
+        }
+        Box(Modifier.weight(1f)) {
+            if (!first) Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFE6E8EC)))
+            Row(Modifier.fillMaxWidth().heightIn(min = 66.dp).padding(vertical = 13.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    app.expenseslog.ui.canvas.T(title, 16, 600, if (danger) red else Color(0xFF14171C), lh = 1.3f)
+                    if (sub != null) app.expenseslog.ui.canvas.T(sub, 13, 400, Color(0xFF6B7280), lh = 1.4f)
+                }
+                if (trailing != null) trailing() else if (onClick != null && !danger) Icon(app.expenseslog.ui.l2.L2I.chev, null, tint = Color(0xFF8E95A2), modifier = Modifier.size(18.dp))
+            }
+        }
+    }
+}
+
+/** "14 rules · 2 people, 12 shops" for the Settings Rules row. */
+fun rulesLabel(rules: List<CategoryRuleEntity>): String {
+    val people = rules.count { it.match == RuleMatch.NAME.name || it.pattern.substringAfter('@', "") in personalHandles }
+    val shops = rules.size - people
+    if (rules.isEmpty()) return "No rules yet"
+    return "${rules.size} rule" + (if (rules.size == 1) "" else "s") + " · $people " + (if (people == 1) "person" else "people") + ", $shops shop" + (if (shops == 1) "" else "s")
 }
 
 /** B13 row: 22 dp grey line icon, 16/500 title, value on the right in 14 #6B7280; min 52 high, no dividers. */
@@ -272,7 +310,7 @@ fun RulesScreen(vm: KharchaViewModel, rules: List<CategoryRuleEntity>, onBack: (
                         if (title == "People") Box(Modifier.size(40.dp).clip(CircleShape).background(X.grey), contentAlignment = Alignment.Center) {
                             app.expenseslog.ui.canvas.T(name.split(' ').filter { it.isNotEmpty() }.take(2).joinToString("") { it.first().uppercase() }, 14, 600, X.ink)
                         } else Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(app.expenseslog.ui.kit.catSoft(r.categoryKey)), contentAlignment = Alignment.Center) {
-                            Icon(iconVector(Catalog.icon(r.categoryKey)), null, tint = app.expenseslog.ui.kit.catColor(r.categoryKey), modifier = Modifier.size(18.dp))
+                            Icon(iconVector(Catalog.icon(r.categoryKey)), null, tint = app.expenseslog.ui.kit.catInk(r.categoryKey), modifier = Modifier.size(18.dp))
                         }
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             app.expenseslog.ui.canvas.T(name, 16, 600, X.ink, maxLines = 1)
@@ -332,30 +370,30 @@ fun NewSpendsScreen(prefs: app.expenseslog.AppPrefs, onBack: () -> Unit) = app.e
     @Composable fun T(t: String, s: Int, w: Int = 400, c: Color = C.ink, mod: Modifier = Modifier) = app.expenseslog.ui.canvas.T(t, s, w, c, lh = if (s <= 15) 1.4f else null, modifier = mod)
     // E1: the outlined option card, ring on the left.
     @Composable fun Opt(title: String, body: String, on: Boolean, click: () -> Unit) = Box(Modifier.padding(vertical = 4.dp)) { app.expenseslog.ui.l2.OptionCard(title, body, on, onClick = click) }
-    Column(Modifier.fillMaxSize().background(C.ground).statusBarsPadding().verticalScroll(rememberScrollState()).padding(top = 8.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(Modifier.fillMaxSize().background(Color.White).statusBarsPadding().verticalScroll(rememberScrollState()).padding(top = 8.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) { CircleButton(L.KeyboardArrowLeft, "Back", onBack); T("New spends", 22, 600) }
         T("When a spend is detected", 14, 600, g, Modifier.padding(start = 24.dp))
         Column(Modifier.padding(horizontal = 20.dp).fillMaxWidth()) {
             Opt("Ask for every spend", "Each spend gets a notification with Approve, Not a spend and Change. Recommended while Kharcha learns your merchants.", mode == "ALL") { mode = "ALL"; prefs.askMode = "ALL" }
             Opt("Ask only when unsure", "Merchants you approve often save on their own with a quiet note you can undo. New or unclear spends still ask.", mode == "UNSURE") { mode = "UNSURE"; prefs.askMode = "UNSURE" }
         }
-        if (mode == "UNSURE") Column(Modifier.padding(horizontal = 20.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(C.white).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (mode == "UNSURE") Column(Modifier.padding(horizontal = 20.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color(0xFFF6F7F9)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             T("Save on its own after", 16, 600)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf(2, 3, 5).forEach { n -> val on = after == n
-                Box(Modifier.weight(1f).height(44.dp).clip(CircleShape).background(if (on) C.ink else C.line2).clickable { after = n; prefs.autoSaveAfter = n }, contentAlignment = Alignment.Center) { T("$n approvals", 14, 600, if (on) C.white else C.ink) } } }
+                Box(Modifier.weight(1f).height(44.dp).clip(CircleShape).background(if (on) C.ink else Color.White).clickable { after = n; prefs.autoSaveAfter = n }, contentAlignment = Alignment.Center) { T("$n approvals", 14, 600, if (on) C.white else C.ink) } } }
             T("Approvals for the same merchant or person, in the same category.", 13, 400, g)
         }
-        Column(Modifier.padding(horizontal = 20.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(C.white).padding(horizontal = 16.dp, vertical = 4.dp)) {
+        Column(Modifier.padding(horizontal = 20.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color(0xFFF6F7F9)).padding(horizontal = 16.dp, vertical = 4.dp)) {
             Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) { T("Daily reminder", 16, 600); T("Only if something is left to check", 14, 400, g) }
                 app.expenseslog.ui.canvas.CSwitch(reminder) { reminder = it; prefs.eveningReminder = it }
             }
-            if (reminder) { Box(Modifier.fillMaxWidth().height(1.dp).background(C.line))
+            if (reminder) { Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFE6E8EC)))
                 Row(Modifier.fillMaxWidth().clickable { sheet = true }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                     T("Remind me at", 16, 600)
-                    Row(Modifier.height(36.dp).clip(CircleShape).background(C.line2).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) { T(timeLabel(time), 14, 600); Icon(L.KeyboardArrowRight, null, tint = C.ink, modifier = Modifier.size(14.dp)) }
+                    Row(Modifier.height(36.dp).clip(CircleShape).background(Color.White).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) { T(timeLabel(time), 14, 600); Icon(L.KeyboardArrowRight, null, tint = C.ink, modifier = Modifier.size(14.dp)) }
                 } }
-            Box(Modifier.fillMaxWidth().height(1.dp).background(C.line))
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFE6E8EC)))
             Row(Modifier.fillMaxWidth().clickable { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)) }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) { T("Notifications", 16, 600); T(if (allowed) "Allowed" else "Off: spends wait in To check", 13, 400, if (allowed) C.downFg else C.upFg) }
                 T("Android settings", 14, 500); Spacer(Modifier.width(8.dp)); Icon(L.ExternalLink, null, tint = C.ink, modifier = Modifier.size(16.dp))

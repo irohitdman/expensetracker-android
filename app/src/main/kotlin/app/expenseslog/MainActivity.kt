@@ -152,6 +152,7 @@ import app.expenseslog.ui.theme.K
 import app.expenseslog.ui.home.HomeScreen
 import app.expenseslog.ui.home.HomeIntro
 import app.expenseslog.ui.kit.AppToast
+import app.expenseslog.ui.settings.rulesLabel as settingsRulesLabel
 import app.expenseslog.ui.Ledger
 import app.expenseslog.ui.data.OnbBackupScreen
 import app.expenseslog.ui.data.OnbRestoreScreen
@@ -427,6 +428,7 @@ private fun AppRoot(activity: MainActivity, vm: KharchaViewModel, openTxn: Mutab
     val back by nav.currentBackStackEntryAsState()
     val route = back?.destination?.route
     val tab = route in tabRoutes
+    androidx.compose.runtime.SideEffect { AppToast.navShown.value = tab }
     val manual = app.prefs.manualMode
     val pad = PaddingValues(bottom = 0.dp)
 
@@ -501,6 +503,7 @@ private fun AppRoot(activity: MainActivity, vm: KharchaViewModel, openTxn: Mutab
                     onLegal = { nav.navigate("legal/$it") },
                     onDeleteAll = { scope.launch { Tracking.deleteAll(context) } },
                     onImport = { nav.navigate(R2.IMPORT) },
+                    rulesLabel = settingsRulesLabel(rules),
                 )
                 }
             }

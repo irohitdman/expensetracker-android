@@ -207,7 +207,7 @@ private fun Row_(t: TransactionEntity, meta: String, q: String, divider: Boolean
     Column(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
         Row(Modifier.fillMaxWidth().padding(vertical = 11.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (t.isCredit && !dim) IconDisc(L.CallReceived, Color(0xFFDCF3E5), C.credit, 38, 18, 12)
-            else Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(app.expenseslog.ui.kit.catSoft(t.categoryKey)), contentAlignment = Alignment.Center) { Icon(app.expenseslog.ui.kit.iconVector(Catalog.icon(t.categoryKey)), null, tint = app.expenseslog.ui.kit.catColor(t.categoryKey), modifier = Modifier.size(18.dp)) }
+            else Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(app.expenseslog.ui.kit.catSoft(t.categoryKey)), contentAlignment = Alignment.Center) { Icon(app.expenseslog.ui.kit.iconVector(Catalog.icon(t.categoryKey)), null, tint = app.expenseslog.ui.kit.catInk(t.categoryKey), modifier = Modifier.size(18.dp)) }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(highlight(Ledger.title(t), q), style = TextStyle(fontFamily = Geist, fontSize = 15.sp, fontWeight = FontWeight(500), color = if (dim) C.t3 else C.ink), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {

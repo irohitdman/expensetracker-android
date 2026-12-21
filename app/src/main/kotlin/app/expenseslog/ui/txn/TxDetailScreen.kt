@@ -231,26 +231,8 @@ fun TxDetailScreen(id: Long, vm: KharchaViewModel, openCategory: Boolean, onBack
             val sc = if (waiting) pickSub else t.subcategoryKey
             app.expenseslog.ui.l2.TxHero(if (t.isCredit) X.track.bg else X.grey) {
                 app.expenseslog.ui.l2.CatPill(c, sc) { sheet = "category" }
-                if (mode == "amount") {
-                    val fr = remember { FocusRequester() }; LaunchedEffect(Unit) { fr.requestFocus() }
-                    val commit = { Money.parse(draft)?.takeIf { it > 0 }?.let { amount = it }; mode = null }
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Row(Modifier.weight(1f).heightIn(min = 60.dp).solidUnderline(), verticalAlignment = Alignment.Top) {
-                            T("₹", 26, 500, X.t2, modifier = Modifier.padding(top = 7.dp, end = 4.dp))
-                            var av by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(draft, androidx.compose.ui.text.TextRange(draft.length))) }
-                            BasicTextField(av, { v -> val cl = v.text.filter { it.isDigit() || it == '.' }.take(10); av = v.copy(text = cl); draft = cl; Money.parse(cl)?.takeIf { it > 0 }?.let { amount = it } }, Modifier.focusRequester(fr).weight(1f),
-                                singleLine = true, cursorBrush = androidx.compose.ui.graphics.SolidColor(X.orange),
-                                textStyle = TextStyle(fontFamily = Geist, fontSize = 52.sp, lineHeight = 53.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.04).em, fontFeatureSettings = TNUM, color = X.ink),
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { commit() }))
-                        }
-                        Box(Modifier.size(44.dp).clip(CircleShape).background(X.ink).clickable { commit() }, contentAlignment = Alignment.Center) { Icon(I.check, "Save the amount", tint = Color.White, modifier = Modifier.size(18.dp)) }
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        T(if (smsAmount != null) "SMS said " + Money.format(smsAmount!!) else "Type the right amount", 13, 400, X.t2)
-                        T("Cancel", 13, 600, X.ink, modifier = Modifier.clickable { amount = amountBefore; mode = null }.padding(4.dp))
-                    }
-                } else {
-                    app.expenseslog.ui.l2.TxAmount(rupeesText(amount), if (t.isCredit) X.green else X.ink) { amountBefore = amount; draft = (amount / 100).toString() + if (amount % 100 != 0L) ".%02d".format(amount % 100) else ""; mode = "amount" }
+                run {
+                    app.expenseslog.ui.l2.TxAmount(rupeesText(amount), if (t.isCredit) X.green else X.ink) { amountBefore = amount; sheet = "amount" }
                     val orig = smsAmount
                     if (orig != null && amount != orig) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Box(Modifier.height(24.dp).clip(CircleShape).background(X.near.bg).padding(horizontal = 9.dp), contentAlignment = Alignment.Center) { T("Edited", 12, 600, X.near.fg) }
@@ -297,6 +279,7 @@ fun TxDetailScreen(id: Long, vm: KharchaViewModel, openCategory: Boolean, onBack
 
     fun saveCategory(cat: String, sub: String?, applyTo: ApplyTo) { vm.recategorize(t.id, cat, sub, applyTo); AppToast.show("Saved as " + Catalog.label(cat, sub)) }
     when (sheet) {
+        "amount" -> app.expenseslog.ui.l2.AmountSheet(name.ifBlank { title0 }, name.ifBlank { title0 } + " · " + whenText(at), amount, smsAmount, onSave = { amount = it; sheet = null }) { sheet = null }
         "mode" -> app.expenseslog.ui.payment.ChangeModeSheet(vm, t) { sheet = null }
         "category" -> if (waiting) CategorySheet(t.copy(categoryKey = pickCat ?: "uncategorized", subcategoryKey = pickSub), { sheet = null }) { c, s -> pickCat = c; pickSub = s; sheet = null }
         else ChangeCategorySheet(t, onClose = { sheet = null }) { cat, sub ->

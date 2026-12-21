@@ -99,7 +99,7 @@ fun CategoriesScreen(vm: KharchaViewModel, onBack: () -> Unit, onOpen: (String) 
             hidden.forEach { c ->
                 Row(Modifier.fillMaxWidth().clickable(enabled = c.key != "uncategorized") { editing = c.key }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Box(Modifier.graphicsLayer { alpha = .5f }.size(40.dp).clip(RoundedCornerShape(12.dp)).background(if (c.key == "uncategorized") L2.grey else catSoft(c.key)), contentAlignment = Alignment.Center) {
-                        Icon(iconVector(Catalog.icon(c.key)), null, tint = catColor(c.key), modifier = Modifier.size(18.dp))
+                        Icon(iconVector(Catalog.icon(c.key)), null, tint = app.expenseslog.ui.kit.catInk(c.key), modifier = Modifier.size(18.dp))
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         T(c.name, 17, 600, L2.t3, maxLines = 1); T("Kept on old spends, not offered for new ones", 13, 400, L2.t4, lh = 1.35f)
@@ -131,7 +131,7 @@ private fun CatRow(c: CategoryEntity, lifted: Boolean, flash: Boolean, grip: Mod
         Row(Modifier.fillMaxWidth().padding(vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
             Grip(grip)
             Spacer(Modifier.width(4.dp))
-            Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(catSoft(c.key)), contentAlignment = Alignment.Center) { Icon(iconVector(Catalog.icon(c.key)), null, tint = catColor(c.key), modifier = Modifier.size(18.dp)) }
+            Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(catSoft(c.key)), contentAlignment = Alignment.Center) { Icon(iconVector(Catalog.icon(c.key)), null, tint = app.expenseslog.ui.kit.catInk(c.key), modifier = Modifier.size(18.dp)) }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) { T(c.name, 17, 600, L2.ink, maxLines = 1); T(subsLine(c.key), 13, 400, L2.t3, maxLines = 1) }
             Icon(L2I.chev, null, tint = L2.t4, modifier = Modifier.size(16.dp))
@@ -152,7 +152,7 @@ fun CategoryEditScreen(vm: KharchaViewModel, key: String, onBack: () -> Unit) = 
         L2Header(cat.name, subsLine(key), close = false, onBack = onBack)
         Spacer(Modifier.height(16.dp))
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(L2.grey).padding(20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Box(Modifier.size(52.dp).clip(RoundedCornerShape(16.dp)).background(Color.White), contentAlignment = Alignment.Center) { Icon(iconVector(cat.icon), null, tint = catColor(key), modifier = Modifier.size(24.dp)) }
+            Box(Modifier.size(52.dp).clip(RoundedCornerShape(16.dp)).background(Color.White), contentAlignment = Alignment.Center) { Icon(iconVector(cat.icon), null, tint = app.expenseslog.ui.kit.catInk(key), modifier = Modifier.size(24.dp)) }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) { T(cat.name, 20, 600, L2.ink, maxLines = 1); T(subsLine(key), 13, 400, L2.t2) }
             Box(Modifier.height(40.dp).clip(CircleShape).background(Color.White).clickable { renaming = cat }.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) { T("Rename", 14, 600, L2.ink) }
         }
@@ -251,7 +251,7 @@ fun NewSubcategoryHere(cat: String, onClose: () -> Unit, onMade: (String) -> Uni
         app.expenseslog.ui.l2.L2SheetHead("New subcategory", "Under $catName", onClose)
         Box(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
             Row(Modifier.height(40.dp).clip(CircleShape).background(catSoft(cat)).padding(start = 6.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.size(28.dp).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) { Icon(iconVector(Catalog.icon(cat)), null, tint = catColor(cat), modifier = Modifier.size(15.dp)) }
+                Box(Modifier.size(28.dp).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) { Icon(iconVector(Catalog.icon(cat)), null, tint = app.expenseslog.ui.kit.catInk(cat), modifier = Modifier.size(15.dp)) }
                 T("$catName › " + name.trim().ifEmpty { "New" }, 15, 600, fg, maxLines = 1)
             }
         }

@@ -187,7 +187,7 @@ fun AddFlow(day: LocalDate, recent: List<TransactionEntity>, vm: KharchaViewMode
                             T(Catalog.subName(sub) ?: "Money in", 15, 600, X.ink); Icon(I.chevDown, null, tint = X.t2, modifier = Modifier.size(15.dp))
                         }
                     } else app.expenseslog.ui.l2.CatPill(cat, sub) { sheet = "category" }
-                    app.expenseslog.ui.l2.TxAmount(shown, if (income) X.green else X.ink) { step = 0 }
+                    app.expenseslog.ui.l2.TxAmount(shown, if (income) X.green else X.ink) { sheet = "amount" }
                     app.expenseslog.ui.l2.DatePill(dateLabel) { editDate = true }
                     if (past && !timeSet) T("Time is optional for a past day.", 13, 400, X.t2)
                 }
@@ -232,6 +232,8 @@ fun AddFlow(day: LocalDate, recent: List<TransactionEntity>, vm: KharchaViewMode
         else { at = v; timeSet = !(Dates.dateTime(v).hour == 23 && Dates.dateTime(v).minute == 59) }
     } }
     when (sheet) {
+        "amount" -> app.expenseslog.ui.l2.AmountSheet(title.ifBlank { if (income) "Money in" else "New spend" }, title.ifBlank { if (income) "Money in" else "New spend" } + " · " + dateLabel, paise, null,
+            onSave = { p -> amount = (p / 100).toString() + if (p % 100 != 0L) ".%02d".format(p % 100) else ""; sheet = null }) { sheet = null }
         "category" -> CategorySheet(fake, { sheet = null }) { c, s -> cat = c; sub = s; sheet = null; step = 1 }
         "type" -> KSheet({ sheet = null }) { CanvasSized { Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             app.expenseslog.ui.l2.L2SheetHead("What came in?", "Pick the type of money in.") { sheet = null }

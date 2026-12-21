@@ -177,6 +177,10 @@ class AppPrefs(context: Context) {
     var eveningReminder: Boolean
         get() = prefs.getBoolean("evening_reminder", true)
         set(value) { prefs.edit().putBoolean("evening_reminder", value).apply() }
+    /** F18: the To check swipe walkthrough shows once. */
+    var toCheckWalkDone: Boolean
+        get() = prefs.getBoolean("tocheck_walk_done", false)
+        set(value) { prefs.edit().putBoolean("tocheck_walk_done", value).apply() }
 
     var notificationStepDone: Boolean
         get() = prefs.getBoolean("notification_step_done", false)

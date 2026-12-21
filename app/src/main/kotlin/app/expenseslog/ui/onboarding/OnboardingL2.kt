@@ -185,7 +185,7 @@ fun ReminderRow(minutes: Int, top: Boolean = true, onClick: () -> Unit) = Divide
 @Composable
 fun CatSquare(key: String, size: Int = 38, radius: Int = 12, icon: Int = 18, onCard: Boolean = false) =
     Box(Modifier.size(size.dp).clip(RoundedCornerShape(radius.dp)).background(if (onCard) Color.White else catSoft(key)), contentAlignment = Alignment.Center) {
-        Icon(iconVector(Catalog.icon(key)), null, tint = catColor(key), modifier = Modifier.size(icon.dp))
+        Icon(iconVector(Catalog.icon(key)), null, tint = app.expenseslog.ui.kit.catInk(key), modifier = Modifier.size(icon.dp))
     }
 
 // ---------------------------------------------------------------- 2.1 Welcome
@@ -291,12 +291,12 @@ fun NotificationsL2(onAllow: () -> Unit, onNotNow: () -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) { KharchaMark(18.dp); T("Kharcha · now", 12, 400, L2.t3) }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     CatSquare("food", 36, 11, 17)
-                    Column { T("₹250 at Zomato", 15, 600, L2.ink); T("Food · Ordering in", 13, 400, L2.t3) }
+                    Column { T("₹250 at Zomato", 15, 600, L2.ink); T("Food › Ordering in", 13, 400, L2.t3) }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { L2Chip("Approve", L2.ink, Color.White, height = 32); L2Chip("Not a spend", L2.grey, height = 32); L2Chip("Change", L2.grey, height = 32) }
             }
             FactRow(L2I.lock, "Amounts stay hidden on your lock screen", "Unlock to see them and act.")
-            FactRow(L2I.swipe, "Swipe one away and it waits", "It waits for you behind the bell on Home.")
+            FactRow(L2I.swipe, "Swipe one away and it waits in To check", "Behind the bell on Home. There, swipe right to approve, or left if it isn’t a spend.")
             ReminderRow(mins) { pickTime = true }
         }
     }

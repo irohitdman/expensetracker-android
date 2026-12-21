@@ -151,15 +151,26 @@ object Haptics {
  */
 @Composable
 fun RadioMark(on: Boolean, modifier: Modifier = Modifier) {
-    val p by androidx.compose.animation.core.animateFloatAsState(if (on) 1f else 0f, androidx.compose.animation.core.tween(120), label = "radio")
-    val w = 2f + 5f * p
-    Box(modifier.size(22.dp).clip(CircleShape).background(Color.White)
-        .border(w.dp, androidx.compose.ui.graphics.lerp(Color(0xFFC5CAD3), L2.ink, p), CircleShape))
+    // Selection C (21 Dec): picked is a filled ink circle with a white tick; unpicked is the grey ring.
+    val p by androidx.compose.animation.core.animateFloatAsState(if (on) 1f else 0f, androidx.compose.animation.core.tween(140), label = "radio")
+    Canvas(modifier.size(22.dp)) {
+        val r = size.minDimension / 2f
+        if (p < 1f) {
+            drawCircle(Color.White, r)
+            drawCircle(Color(0xFFC5CAD3), r - 1.dp.toPx(), style = Stroke(2.dp.toPx()))
+        }
+        if (p > 0f) {
+            drawCircle(L2.ink.copy(alpha = p), r * (0.6f + 0.4f * p))
+            val k = 13.dp.toPx() / 24f
+            val o = (size.width - 13.dp.toPx()) / 2f
+            val path = androidx.compose.ui.graphics.Path().apply { moveTo(o + 5f * k, o + 12.5f * k); lineTo(o + 9.5f * k, o + 17f * k); lineTo(o + 19f * k, o + 7.5f * k) }
+            drawPath(path, Color.White.copy(alpha = p), style = Stroke(3f * k, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+        }
+    }
 }
 
 /**
- * E1 option card (back to the outlined style of 0.10.0, board MM-ToManual). Picked: grey #F1F2F4 with a 2 dp
- * ink border; unpicked: white with a 1 dp #E1E4E9 border. The ring radio sits on the LEFT. Radius 24,
+ * Option card, selection C (21 Dec). Picked: #F6F7F9 with a 2 dp rgba(20,23,28,.22) border and a filled ink radio; unpicked: white with a 1 dp #E1E4E9 border. The ring radio sits on the LEFT. Radius 24,
  * padding 18, gap 14; title 16/600, description 13.5/400 at 1.45; chips follow the surface (white on grey,
  * grey on white). [tag] sits above the title ("Now", "Recommended"). A9: the border turns ink at once.
  */
@@ -169,8 +180,8 @@ fun OptionCard(title: String, desc: String?, on: Boolean, modifier: Modifier = M
                leading: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
     val shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp)
     androidx.compose.foundation.layout.Row(
-        modifier.fillMaxWidth().clip(shape).background(if (on) L2.grey else Color.White)
-            .border(if (on) 2.dp else 1.dp, if (on) L2.ink else Color(0xFFE1E4E9), shape)
+        modifier.fillMaxWidth().clip(shape).background(if (on) Color(0xFFF6F7F9) else Color.White)
+            .border(if (on) 2.dp else 1.dp, if (on) Color(0x3814171C) else Color(0xFFE1E4E9), shape)
             .clickable(onClick = onClick).padding(18.dp),
         horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.Top,
     ) {
@@ -188,4 +199,10 @@ fun OptionCard(title: String, desc: String?, on: Boolean, modifier: Modifier = M
             }
         }
     }
+}
+
+/** A stacked or split bar's segment: inner edges flat, only the outer ends rounded by [r]. */
+fun segShape(i: Int, n: Int, r: Dp): androidx.compose.foundation.shape.RoundedCornerShape {
+    val a = if (i == 0) r else 0.dp; val b = if (i == n - 1) r else 0.dp
+    return androidx.compose.foundation.shape.RoundedCornerShape(topStart = a, bottomStart = a, topEnd = b, bottomEnd = b)
 }

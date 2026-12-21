@@ -89,7 +89,7 @@ fun CategoryDayScreen(key: String, a: LocalDate, b: LocalDate, txns: List<Transa
         verticalArrangement = Arrangement.spacedBy(22.dp)) {
         val subs = all.groupBy { it.subcategoryKey }.map { (s, l) -> s to l }.sortedByDescending { (_, l) -> l.sumOf { it.amountPaise } }
         if (spendsOf == null) {
-            PushedHeader(name, "${subs.size} " + (if (subs.size == 1) "subcategory" else "subcategories") + " · $when_", "Back to Spending", onBack)
+            PushedHeader(name, Catalog.subs(key).size.let { n -> if (n > 0 && subs.size <= n) "${subs.size} of $n used in $when_" else "${subs.size} " + (if (subs.size == 1) "subcategory" else "subcategories") + " · $when_" }, "Back to Spending", onBack)
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(32.dp)).background(tint).padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 T("$when_" + (if (current) " so far" else "") + ", ${pct(total, periodTotal)} of all spending", 15, 500, deep)
                 Row(verticalAlignment = Alignment.Top) { T("₹", 26, 500, L2.t4, modifier = Modifier.padding(top = 7.dp, end = 4.dp)); T(Money.group(Math.round(total / 100.0)), 52, 600, L2.ink, ls = -0.04f, num = true, lh = 1.02f) }
@@ -102,7 +102,8 @@ fun CategoryDayScreen(key: String, a: LocalDate, b: LocalDate, txns: List<Transa
                 val ramp = app.expenseslog.data.CategoryColors.segShades(Catalog.color(key))
                 fun segColor(i: Int): Color = ramp?.let { r -> if (i < r.size) Color(r[i]) else lerp(Color(r.last()), Color.White, .25f * (i - r.size + 1)) } ?: lerp(color, Color.White, shade[minOf(i, 3)] + .04f * maxOf(0, i - 3))
                 Row(Modifier.fillMaxWidth().height(12.dp).semantics { contentDescription = "$name by subcategory" }, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                    subs.forEachIndexed { i, (_, l) -> Box(Modifier.weight(l.sumOf { it.amountPaise }.toFloat().coerceAtLeast(1f)).fillMaxHeight().clip(CircleShape).background(segColor(i))) }
+                    // 21 Dec: flat inner edges, only the two outer ends rounded.
+                    subs.forEachIndexed { i, (_, l) -> Box(Modifier.weight(l.sumOf { it.amountPaise }.toFloat().coerceAtLeast(1f)).fillMaxHeight().clip(app.expenseslog.ui.l2.segShape(i, subs.size, 6.dp)).background(segColor(i))) }
                 }
                 var open by rememberSaveable { mutableStateOf<String?>(null) }
                 Column(Modifier.padding(top = 4.dp)) {

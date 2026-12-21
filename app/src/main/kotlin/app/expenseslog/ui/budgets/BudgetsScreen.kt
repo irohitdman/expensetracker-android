@@ -215,7 +215,13 @@ private fun OverallCard(s: BudgetStatus, fc: app.expenseslog.data.Forecast?, ym:
         // P5: the chip sits on the label line; the amount takes the full card width and shrinks if it must.
         Column(Modifier.fillMaxWidth().clickable(enabled = !past, onClick = onEdit), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(Modifier.fillMaxWidth().heightIn(min = 28.dp), verticalAlignment = Alignment.CenterVertically) {
-                T("Spent of " + Money.whole(s.budget.amountPaise), 15, 500, st.t2, maxLines = 1, modifier = Modifier.weight(1f))
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    T("Spent of " + Money.whole(s.budget.amountPaise), 15, 500, st.t2, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
+                    // 21 Dec: an edit pencil right after the budget, on this month and next (not on past months).
+                    if (!past) Box(Modifier.size(28.dp).clip(CircleShape).background(Color.White).semantics { contentDescription = "Change the monthly budget" }, contentAlignment = Alignment.Center) {
+                        Icon(app.expenseslog.ui.kit.L.Pencil, null, tint = X.t2, modifier = Modifier.size(13.dp))
+                    }
+                }
                 if (chipText != null) Row(Modifier.height(28.dp).clip(CircleShape).background(Color.White).padding(start = 10.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     Box(Modifier.size(8.dp).clip(CircleShape).background(st.dot)); T(chipText, 13, 600, st.fg, maxLines = 1)
                 }
@@ -275,11 +281,16 @@ private fun CarryCard(ym: YearMonth, now: YearMonth, s: List<BudgetStatus>, onUs
         Box(Modifier.size(44.dp).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) { Icon(app.expenseslog.ui.l2.L2I.cal, null, tint = X.ink, modifier = Modifier.size(20.dp)) }
         T("No budget for ${full(ym)} yet", 22, 600, X.ink, ls = -0.02f)
         T("Same budget every month is off, so ${full(ym)} starts empty. It begins on $dayName 1 ${short(ym)}.", 15, 400, X.t2, lh = 1.5f, modifier = Modifier.offset(y = (-6).dp))
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color.White).padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color.White).clickable(onClick = onNew).padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+          Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             T("${full(now)}’s budget", 13, 400, X.t3)
             if (o != null) T(Money.whole(o.budget.amountPaise) + " a month", 20, 600, X.ink, num = true)
             val cats = s.filter { !it.isOverall }
             if (cats.isNotEmpty()) T(cats.joinToString(" · ") { Catalog.categoryName(it.key) + " " + Money.whole(it.budget.amountPaise) }, 13, 400, X.t2, lh = 1.5f)
+          }
+          Box(Modifier.size(32.dp).clip(CircleShape).background(X.grey).semantics { contentDescription = "Change the budget" }, contentAlignment = Alignment.Center) {
+              Icon(app.expenseslog.ui.kit.L.Pencil, null, tint = X.t2, modifier = Modifier.size(14.dp))
+          }
         }
         Row(Modifier.fillMaxWidth().clickable(onClick = onEvery).padding(2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) { T("Every month", 15, 600, X.ink); T("Turns Same budget every month back on", 13, 400, X.t2) }
@@ -298,7 +309,7 @@ private fun CatRow(s: BudgetStatus, ym: YearMonth, pace: Float?, past: Boolean, 
     val state = when { next -> null; s.over -> "Over" to X.over; s.percent >= 90 || (pace != null && fast(s)) -> "A bit fast" to X.near; else -> "On track" to X.track }
     Column(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
         Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(app.expenseslog.ui.kit.catSoft(s.key)), contentAlignment = Alignment.Center) { Icon(app.expenseslog.ui.kit.iconVector(Catalog.icon(s.key)), null, tint = catColor(s.key), modifier = Modifier.size(18.dp)) }
+            Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(app.expenseslog.ui.kit.catSoft(s.key)), contentAlignment = Alignment.Center) { Icon(app.expenseslog.ui.kit.iconVector(Catalog.icon(s.key)), null, tint = app.expenseslog.ui.kit.catInk(s.key), modifier = Modifier.size(18.dp)) }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     T(Catalog.categoryName(s.key), 16, 600, X.ink)

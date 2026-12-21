@@ -90,6 +90,8 @@ fun softOf(color: Color): Color = Color(
 )
 
 fun catColor(key: String): Color = if (key == "uncategorized") Color(0xFF5A6271) else Color(app.expenseslog.data.CategoryColors.display(Catalog.color(key)))
+/** 21 Dec: the colour for a category's glyph on its tile. Food's teal is #077A6B there (4.65:1 on mint). */
+fun catInk(key: String): Color = catColor(key).let { if (it == Color(0xFF09A48F)) Color(0xFF077A6B) else it }
 fun catSoft(key: String): Color = if (key == "uncategorized") Color(0xFFF1F2F4) else app.expenseslog.data.CategoryColors.tint(Catalog.color(key))?.let { Color(it) } ?: softOf(catColor(key))
 /** Category colour for text (a darker shade of the Bright colour). */
 fun catText(key: String): Color = if (key == "uncategorized") Color(0xFF5A6271) else Color(app.expenseslog.data.CategoryColors.text(Catalog.color(key)))
@@ -131,7 +133,7 @@ fun CatIcon(categoryKey: String, size: Dp = 44.dp, ring: Boolean = false, solid:
             .then(if (ring) Modifier.border(2.dp, K.accent, CircleShape) else Modifier),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(iconVector(Catalog.icon(categoryKey)), null, tint = if (solid && categoryKey != "uncategorized") Color.White else color, modifier = Modifier.size(size * 0.45f))
+        Icon(iconVector(Catalog.icon(categoryKey)), null, tint = if (solid && categoryKey != "uncategorized") Color.White else catInk(categoryKey), modifier = Modifier.size(size * 0.45f))
     }
 }
 
@@ -309,11 +311,14 @@ object AppToast {
     /** F4: a toast that asks something, with its own action word. */
     fun showAction(text: String, action: String, millis: Long = 6000, onAction: () -> Unit) { current.value = Item(text, true, onAction, millis, action) }
     fun dismiss() { current.value = null }
+    /** 21 Dec: set by AppRoot; with no bottom nav the toast sits 16 dp above the gesture area. */
+    val navShown = kotlinx.coroutines.flow.MutableStateFlow(true)
 }
 
 @Composable
 fun ToastHost(modifier: Modifier = Modifier) {
     val item by AppToast.current.collectAsState()
+    val nav by AppToast.navShown.collectAsState()
     var text by remember { mutableStateOf("") }
     var undo by remember { mutableStateOf<(() -> Unit)?>(null) }
     var action by remember { mutableStateOf("Undo") }
@@ -330,7 +335,7 @@ fun ToastHost(modifier: Modifier = Modifier) {
     val travel = with(androidx.compose.ui.platform.LocalDensity.current) { 24.dp.roundToPx() }
     val spec = androidx.compose.animation.core.tween<androidx.compose.ui.unit.IntOffset>(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)
     androidx.compose.animation.AnimatedVisibility(
-        item != null, modifier.navigationBarsPadding().imePadding().padding(start = 24.dp, end = 24.dp, bottom = 14.dp + 68.dp + 12.dp),
+        item != null, modifier.navigationBarsPadding().imePadding().padding(start = 24.dp, end = 24.dp, bottom = if (nav) 14.dp + 68.dp + 12.dp else 16.dp),
         enter = androidx.compose.animation.slideInVertically(spec) { travel } + androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200)),
         exit = androidx.compose.animation.slideOutVertically(spec) { travel } + androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(200)),
     ) {

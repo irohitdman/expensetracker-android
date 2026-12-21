@@ -14,6 +14,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.activity.compose.BackHandler
+import kotlinx.coroutines.launch
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
@@ -49,10 +61,14 @@ private class Handled(val t: TransactionEntity, val no: Boolean, val saved: Stri
 
 private fun ready(t: TransactionEntity) = t.categoryKey != "uncategorized" && (t.subcategoryKey != null || Catalog.subs(t.categoryKey).isEmpty())
 
+private val Green = Color(0xFF0E6A33)
+private val Red = Color(0xFFB42318)
+
 /**
- * 5.10 To check: one grey card per spend (tap it to open, tap the pill to pick in place), folded rows
- * with Undo, then the centred end states: 5.10d all caught up, 5.10f nothing to check, 5.10g reminders
- * in manual mode.
+ * 5.10 To check, F18 swipe to sort (20 Dec): one grey card per spend with no buttons. Swipe right approves
+ * (green panel), swipe left is Not a spend (red panel); the icon gets a white circle only past the commit
+ * point and an early release springs back. A card missing its category can't be swiped right: it asks one
+ * question with suggestion chips. Tap a card for the full spend. The swipe is taught in onboarding (2.6), not here.
  */
 @Composable
 fun ToCheckScreen(vm: KharchaViewModel, pending: List<TransactionEntity>, manual: Boolean = false, onChangeTime: () -> Unit = {}, onOpen: (Long) -> Unit, onBack: () -> Unit) = CanvasSized {
@@ -61,9 +77,21 @@ fun ToCheckScreen(vm: KharchaViewModel, pending: List<TransactionEntity>, manual
     val handledIds = handled.map { it.t.id }.toSet()
     val open = if (manual) emptyList() else pending.filter { it.id !in handledIds }
     val total = open.sumOf { it.amountPaise }
+    val all by vm.txns.collectAsState()
+    // Suggestions: the subcategories used most, overall and per category.
+    val usage = remember(all) { all.filter { it.subcategoryKey != null && it.categoryKey != "uncategorized" && !it.isCredit }.groupingBy { it.categoryKey to it.subcategoryKey!! }.eachCount().entries.sortedByDescending { it.value }.map { it.key } }
     fun undo(h: Handled) { handled.remove(h); vm.undo(h.t.id) }
-    fun approve(t: TransactionEntity) { handled.add(0, Handled(t, false, null)); vm.approve(t.id, t.categoryKey, t.subcategoryKey, false) }
-    fun no(t: TransactionEntity) { handled.add(0, Handled(t, true, null)); vm.notSpending(t.id, LedgerRepository.NotSpending.NOT_EXPENSE, false) }
+    fun toast(h: Handled) {
+        val what = if (h.no) "Not a spend" else "Approved"
+        val path = if (h.no) "" else ", " + (h.saved ?: Catalog.categoryName(h.t.categoryKey) + (Catalog.subName(h.t.subcategoryKey)?.let { " › $it" } ?: ""))
+        app.expenseslog.ui.kit.AppToast.showUndo("$what, " + Ledger.title(h.t) + " " + Money.whole(h.t.amountPaise) + path, 4500) { undo(h) }
+    }
+    fun approve(t: TransactionEntity) { val h = Handled(t, false, null); handled.add(0, h); vm.approve(t.id, t.categoryKey, t.subcategoryKey, false); toast(h) }
+    fun no(t: TransactionEntity) { val h = Handled(t, true, null); handled.add(0, h); vm.notSpending(t.id, LedgerRepository.NotSpending.NOT_EXPENSE, false); toast(h) }
+    fun file(t: TransactionEntity, cat: String, sub: String?) {
+        // A chip files the spend, as the board's chips do: approved with that category.
+        val h = Handled(t, false, Catalog.categoryName(cat) + (Catalog.subName(sub)?.let { " › $it" } ?: "")); handled.add(0, h); vm.approve(t.id, cat, sub, false); toast(h)
+    }
 
     if (open.isEmpty()) {
         val prefs = (androidx.compose.ui.platform.LocalContext.current.applicationContext as app.expenseslog.ExpensesApp).prefs
@@ -79,19 +107,26 @@ fun ToCheckScreen(vm: KharchaViewModel, pending: List<TransactionEntity>, manual
         return@CanvasSized
     }
 
-    Column(Modifier.fillMaxSize().background(Color.White).statusBarsPadding().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(start = 22.dp, end = 22.dp, top = 22.dp, bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        L2Header("To check", "${open.size} spend" + (if (open.size == 1) "" else "s") + " · " + Money.whole(total), close = false, onBack = onBack)
-        Spacer(Modifier.height(8.dp))
-        handled.forEach { h -> Folded(h) { undo(h) } }
-        open.forEach { t -> OpenCard(t, vm, { onOpen(t.id) }, { picking = t }, { no(t) }, { if (ready(t)) approve(t) }) }
-        T("Spends you swipe away land here. If any are left, your daily reminder brings you back.", 13, 400, L2.t2, lh = 1.5f, modifier = Modifier.padding(top = 8.dp))
+    val readyCount = open.count { ready(it) }
+
+    Box(Modifier.fillMaxSize().background(Color.White)) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(start = 22.dp, end = 22.dp, top = 22.dp, bottom = 32.dp)) {
+            L2Header("To check", "${open.size} spend" + (if (open.size == 1) "" else "s") + ", " + Money.whole(total) + (if (readyCount > 0) " · $readyCount ready to approve" else ""), close = false, onBack = onBack)
+            Spacer(Modifier.height(20.dp))
+            open.forEach { t ->
+                androidx.compose.runtime.key(t.id) {
+                    Box(Modifier.padding(bottom = 10.dp)) {
+                        SwipeCard(t, vm, usage, onOpen = { onOpen(t.id) }, onPick = { picking = t }, onFile = { c, s -> file(t, c, s) }, onApprove = { approve(t) }, onNo = { no(t) })
+                    }
+                }
+            }
+            T("Spends you swipe away land here. If any are left, your daily reminder brings you back.", 13, 400, L2.t2, lh = 1.5f, modifier = Modifier.padding(top = 8.dp))
+        }
     }
     picking?.let { t ->
         CategorySheet(t, { picking = null }, verb = "Save as") { cat, sub ->
             picking = null
-            handled.add(0, Handled(t, false, Catalog.label(cat, sub)))
-            vm.approve(t.id, cat, sub, false)
+            file(t, cat, sub)
         }
     }
 }
@@ -117,48 +152,113 @@ private fun CentredEnd(title: String, sub: String, mark: @Composable () -> Unit,
     }
 }
 
+/** The panel behind a dragged card: green Approve on the left, red Not a spend on the right. */
 @Composable
-private fun Folded(h: Handled, onUndo: () -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(18.dp)).border(1.dp, L2.line2, RoundedCornerShape(18.dp)).padding(start = 14.dp, end = 8.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        androidx.compose.material3.Text(androidx.compose.ui.text.buildAnnotatedString {
-            this.withStyle(androidx.compose.ui.text.SpanStyle(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, color = L2.ink)) { append(if (h.no) "Marked not a spend" else if (h.saved != null) "Saved as " + h.saved else "Approved") }
-            append(" · " + Ledger.title(h.t) + " " + Money.whole(h.t.amountPaise))
-        }, Modifier.weight(1f), color = L2.t2, maxLines = 1, style = androidx.compose.ui.text.TextStyle(fontFamily = app.expenseslog.ui.theme.Geist, fontSize = androidx.compose.ui.unit.TextUnit(13f, androidx.compose.ui.unit.TextUnitType.Sp)),
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-        Box(Modifier.height(34.dp).clip(CircleShape).background(L2.grey).clickable(onClick = onUndo).padding(horizontal = 14.dp), contentAlignment = Alignment.Center) { T("Undo", 13, 600, L2.ink) }
+private fun SwipePanel(dx: Float, committed: Boolean, modifier: Modifier = Modifier) {
+    val right = dx >= 0f
+    Box(modifier.clip(RoundedCornerShape(26.dp)).background(if (right) Green else Red), contentAlignment = if (right) Alignment.CenterStart else Alignment.CenterEnd) {
+        Column(Modifier.width(112.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            val iconTint = if (committed) (if (right) Green else Red) else Color.White
+            Box(Modifier.size(30.dp).clip(CircleShape).background(if (committed) Color.White else Color.Transparent), contentAlignment = Alignment.Center) {
+                Icon(if (right) L2I.check else L2I.close, null, tint = iconTint, modifier = Modifier.size(18.dp))
+            }
+            T(if (right) "Approve" else "Not a spend", 13, 600, Color.White, maxLines = 1)
+        }
     }
 }
 
 @Composable
-private fun OpenCard(t: TransactionEntity, vm: KharchaViewModel, onOpen: () -> Unit, onPick: () -> Unit, onNo: () -> Unit, onApprove: () -> Unit) {
-    val known = t.categoryKey != "uncategorized"; val ok = ready(t)
-    val meta = listOfNotNull(vm.instrumentLabel(t.instrumentId), t.channel?.takeIf { it == "UPI" }, Dates.time(t.occurredAt)).joinToString(" · ")
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(L2.grey).padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(Modifier.fillMaxWidth().clickable(onClick = onOpen), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(Color.White), contentAlignment = Alignment.Center) {
-                if (known) Icon(iconVector(Catalog.icon(t.categoryKey)), null, tint = catColor(t.categoryKey), modifier = Modifier.size(18.dp)) else T("···", 13, 600, L2.t3)
+private fun SwipeCard(t: TransactionEntity, vm: KharchaViewModel, usage: List<Pair<String, String>>, onOpen: () -> Unit, onPick: () -> Unit, onFile: (String, String?) -> Unit, onApprove: () -> Unit, onNo: () -> Unit) {
+    val ok = ready(t)
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val commitPx = with(density) { 112.dp.toPx() }
+    val scope = rememberCoroutineScope()
+    val x = remember { androidx.compose.animation.core.Animatable(0f) }
+    var width by remember { mutableStateOf(1f) }
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    var passed by remember { mutableStateOf(false) }
+    val committed = if (x.value >= 0) ok && x.value >= commitPx else -x.value >= commitPx
+    LaunchedEffect(committed) { if (committed != passed) { passed = committed; if (committed) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress) } }
+    var gone by remember { mutableStateOf(false) }
+    androidx.compose.animation.AnimatedVisibility(!gone, exit = androidx.compose.animation.shrinkVertically(androidx.compose.animation.core.tween(220)) + androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(120))) {
+        Box(Modifier.fillMaxWidth().onSizeChanged { width = it.width.toFloat() }) {
+            if (x.value != 0f) SwipePanel(x.value, committed, Modifier.matchParentSize())
+            Box(Modifier.offset { androidx.compose.ui.unit.IntOffset(x.value.toInt(), 0) }
+                .pointerInput(t.id, ok) {
+                    detectHorizontalDragGestures(
+                        onDragEnd = {
+                            val v = x.value
+                            scope.launch {
+                                when {
+                                    v >= commitPx && ok -> { x.animateTo(width * 1.1f, androidx.compose.animation.core.tween(180)); gone = true; kotlinx.coroutines.delay(200); onApprove() }
+                                    -v >= commitPx -> { x.animateTo(-width * 1.1f, androidx.compose.animation.core.tween(180)); gone = true; kotlinx.coroutines.delay(200); onNo() }
+                                    else -> x.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 0.7f, stiffness = 500f))
+                                }
+                            }
+                        },
+                        onDragCancel = { scope.launch { x.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 0.7f)) } },
+                    ) { change, d ->
+                        change.consume()
+                        // A card without a category resists a right drag and never commits.
+                        val step = if (!ok && x.value + d > 0f) d * 0.25f else d
+                        scope.launch { x.snapTo((x.value + step).let { if (!ok) it.coerceAtMost(commitPx * 0.4f) else it }) }
+                    }
+                }) {
+                CardBody(t, vm, usage, onOpen, onPick, onFile)
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) { T(Ledger.title(t), 16, 600, L2.ink, maxLines = 1); T(meta, 13, 400, L2.t2, maxLines = 1) }
-            T((if (t.isCredit) "+" else "") + Money.whole(t.amountPaise), 17, 600, if (t.isCredit) L2.green else L2.ink, num = true)
-        }
-        // The pill: tinted when filed, outlined when a type is missing, dashed with no category.
-        val label = when { ok -> Catalog.subName(t.subcategoryKey) ?: Catalog.categoryName(t.categoryKey); known -> Catalog.categoryName(t.categoryKey) + " · pick a subcategory"; else -> "Pick a category" }
-        val pillMod = when {
-            ok -> Modifier.background(Color.White)
-            known -> Modifier.background(Color.White)
-            else -> Modifier.drawBehind { drawRoundRect(Color(0xFF8E95A2), cornerRadius = CornerRadius(size.height / 2), style = Stroke(1.2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx())))) }
-        }
-        Row(Modifier.height(30.dp).clip(CircleShape).then(pillMod).clickable(onClick = onPick).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            val fg = if (known) catText(t.categoryKey) else L2.ink
-            T(label, 13, 600, fg, maxLines = 1); if (known) Icon(L2I.chevDown, null, tint = fg, modifier = Modifier.size(13.dp))
-        }
-        if (!ok) T(if (known) "Pick a subcategory to approve." else "Pick a category and subcategory to approve.", 12, 400, L2.t2)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.weight(1f).height(44.dp).clip(CircleShape).background(Color.White).clickable(onClick = onNo), contentAlignment = Alignment.Center) { T("Not a spend", 15, 600, L2.ink) }
-            Box(Modifier.weight(1f).height(44.dp).clip(CircleShape).background(if (ok) L2.ink else Color(0xFFE6E9EE)).clickable(enabled = ok, onClick = onApprove), contentAlignment = Alignment.Center) { T("Approve", 15, 600, if (ok) Color.White else L2.t4) }
         }
     }
+}
+
+/** The card itself: icon, title, meta and amount; then the full path pill, or one question with chips. */
+@Composable
+private fun CardBody(t: TransactionEntity, vm: KharchaViewModel, usage: List<Pair<String, String>>, onOpen: () -> Unit, onPick: () -> Unit, onFile: (String, String?) -> Unit, interactive: Boolean = true) {
+    val known = t.categoryKey != "uncategorized"; val ok = ready(t)
+    val meta = listOfNotNull(vm.instrumentLabel(t.instrumentId), t.channel?.takeIf { it == "UPI" }, Dates.time(t.occurredAt)).joinToString(" · ")
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(L2.grey).then(if (interactive) Modifier.clickable(onClick = onOpen) else Modifier).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.size(40.dp).clip(RoundedCornerShape(13.dp)).background(Color.White), contentAlignment = Alignment.Center) {
+                Icon(if (known) iconVector(Catalog.icon(t.categoryKey)) else L2I.user, null, tint = if (known) app.expenseslog.ui.kit.catInk(t.categoryKey) else L2.t2, modifier = Modifier.size(18.dp))
+            }
+            Column(Modifier.weight(1f)) { T(Ledger.title(t), 16, 600, L2.ink, maxLines = 1); T(meta, 13, 400, L2.t2, maxLines = 1) }
+            T((if (t.isCredit) "+" else "") + Money.whole(t.amountPaise), 17, 600, if (t.isCredit) L2.green else L2.ink, num = true)
+        }
+        if (ok) {
+            val fg = catText(t.categoryKey)
+            Row(Modifier.height(30.dp).clip(CircleShape).background(Color.White).then(if (interactive) Modifier.clickable(onClick = onPick) else Modifier).padding(horizontal = 12.dp)
+                .semantics { contentDescription = "Category: " + Catalog.label(t.categoryKey, t.subcategoryKey) + ". Change" }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                T(Catalog.categoryName(t.categoryKey), 13, 500, fg, maxLines = 1)
+                Catalog.subName(t.subcategoryKey)?.let { s -> T("›", 13, 500, fg.copy(alpha = .55f)); T(s, 13, 600, fg, maxLines = 1) }
+                Icon(L2I.chevDown, null, tint = fg, modifier = Modifier.size(14.dp))
+            }
+        } else {
+            val chips: List<Pair<String, String>> = if (known) Catalog.subs(t.categoryKey).map { it.key }.sortedBy { k -> usage.indexOfFirst { it.second == k }.let { if (it < 0) Int.MAX_VALUE else it } }.map { t.categoryKey to it }
+                else usage.take(6).ifEmpty { Catalog.expense().take(4).mapNotNull { c -> Catalog.subs(c.key).firstOrNull()?.let { c.key to it.key } } }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                T(if (known) Catalog.categoryName(t.categoryKey) + ", but which kind?" else "What was this for?", 13, 500, L2.ink)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(Modifier.weight(1f).fadeRight().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        chips.forEach { (c, s) ->
+                            Row(Modifier.height(32.dp).clip(CircleShape).background(Color.White).then(if (interactive) Modifier.clickable { onFile(c, s) } else Modifier).padding(horizontal = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                if (!known) { T(Catalog.categoryName(c), 13, 500, L2.t2, maxLines = 1); T("›", 13, 500, L2.t2.copy(alpha = .7f)) }
+                                T(Catalog.subName(s) ?: "", 13, 600, catText(c), maxLines = 1)
+                            }
+                        }
+                        Spacer(Modifier.width(16.dp))
+                    }
+                    Box(Modifier.height(32.dp).clip(CircleShape).drawBehind { drawRoundRect(Color(0xFFB1B8C3), cornerRadius = CornerRadius(size.height / 2), style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx())))) }
+                        .then(if (interactive) Modifier.clickable(onClick = onPick) else Modifier).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) { T("See all", 13, 600, L2.ink, maxLines = 1) }
+                }
+            }
+        }
+    }
+}
+
+/** The chip row fades out on the right, so it reads as scrolling. */
+private fun Modifier.fadeRight(): Modifier = this.graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }.drawWithContent {
+    drawContent()
+    drawRect(androidx.compose.ui.graphics.Brush.horizontalGradient(0.82f to Color.Black, 1f to Color.Transparent), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
 }
 
 /**
@@ -223,7 +323,7 @@ fun CatPicker(cats: List<app.expenseslog.data.CategoryEntity>, cat: String?, sub
                     val s = RoundedCornerShape(20.dp)
                     Column(Modifier.weight(1f).clip(s).background(catSoft(c.key)).then(if (on) Modifier.border(2.dp, catColor(c.key), s) else Modifier).semantics { selected = on }.clickable { onCat(c.key) }
                         .padding(start = 4.dp, end = 4.dp, top = 12.dp, bottom = 10.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Box(Modifier.size(36.dp).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) { Icon(iconVector(Catalog.icon(c.key)), null, tint = catColor(c.key), modifier = Modifier.size(18.dp)) }
+                        Box(Modifier.size(36.dp).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) { Icon(iconVector(Catalog.icon(c.key)), null, tint = app.expenseslog.ui.kit.catInk(c.key), modifier = Modifier.size(18.dp)) }
                         T(c.name, 12, 600, L2.ink, maxLines = 1)
                     }
                 }
