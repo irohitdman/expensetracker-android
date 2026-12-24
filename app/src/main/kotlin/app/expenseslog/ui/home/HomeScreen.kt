@@ -186,11 +186,15 @@ private fun MonthHome(
     // ---- Today
     Column(Modifier.introRise(intro, 4)) {
         Column(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-                T("Today", 20, 600, L2.ink, ls = -0.02f, modifier = Modifier.weight(1f)); T(Money.whole(scaled(todaySpent, intro.rows)), 20, 600, L2.ink, ls = -0.02f, num = true)
+            // 1.0.2 (canvas H1d): "Today · ₹X" on one line, and a chip that says how it compares with a usual day like it.
+            Row(Modifier.fillMaxWidth().heightIn(min = 30.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    T("Today", 18, 600, L2.ink, ls = -0.02f)
+                    if (todayRows.isNotEmpty()) { T(" · ", 18, 600, L2.ink); T(Money.whole(scaled(todaySpent, intro.rows)), 18, 600, L2.ink, ls = -0.02f, num = true) }
+                }
+                val usual = remember(txns, today) { usualFor(txns, listed, today) }
+                if (todayRows.isNotEmpty() && usual != null) UsualChip(todaySpent, usual, today)
             }
-            val n = todayRows.count { Ledger.isSpend(it) }
-            T(if (todayRows.isEmpty()) "Nothing yet" else if (n == 0) "No spends" else "$n " + if (n == 1) "spend" else "spends", 13, 400, L2.t2)
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(L2.line))
         if (todayRows.isEmpty()) {
@@ -235,6 +239,34 @@ private fun MonthHome(
         Receipt(m, o?.spentPaise ?: Budgets.spentByCategory(txns, m).values.sum(), o?.budget?.amountPaise)
     } }
     if (segs.isNotEmpty()) Box(Modifier.introRise(intro, block)) { MonthEnd(first, receipts, if (before.isNotEmpty()) ({ onMonth(before.first()) }) else null) }
+}
+
+/**
+ * 1.0.2: what a usual day like [today] costs: the average of the same weekday over the last 8 weeks,
+ * counting only weeks the app has data for. Null until there are 4 such weeks.
+ */
+private fun usualFor(txns: List<TransactionEntity>, listed: List<TransactionEntity>, today: LocalDate): Long? {
+    val earliest = listed.minOfOrNull { Ledger.day(it) } ?: return null
+    val days = (1..8).map { today.minusWeeks(it.toLong()) }.filter { !it.isBefore(earliest) }
+    if (days.size < 4) return null
+    return days.sumOf { Ledger.spentBetween(txns, it, it) } / days.size
+}
+
+/** "+₹762 vs usual" (amber), "−₹300 vs usual" (green) or "About usual" when within 10%. */
+@Composable
+private fun UsualChip(spent: Long, usual: Long, today: LocalDate) {
+    val d = spent - usual
+    val near = usual > 0 && kotlin.math.abs(d) * 10 < usual || usual == 0L && spent == 0L
+    val (text, bg, fg) = when {
+        near -> Triple("About usual", Color(0xFFF1F2F4), L2.t2)
+        d > 0 -> Triple("+" + Money.whole(d) + " vs usual", Color(0xFFFDEFE0), Color(0xFF8A4B08))
+        else -> Triple("\u2212" + Money.whole(-d) + " vs usual", Color(0xFFE3F4EA), Color(0xFF14804A))
+    }
+    val day = today.dayOfWeek.getDisplayName(JTextStyle.FULL, Locale.ENGLISH)
+    val said = when { near -> "About a usual $day"; d > 0 -> Money.whole(d) + " more than a usual $day"; else -> Money.whole(-d) + " less than a usual $day" }
+    Box(Modifier.height(26.dp).clip(CircleShape).background(bg).padding(horizontal = 10.dp).semantics { contentDescription = said }, contentAlignment = Alignment.Center) {
+        T(text, 12, 600, fg, num = true)
+    }
 }
 
 /** Counting-up amounts in Double, so big totals (₹9,99,99,999) land exactly; Float loses the last digits. */
@@ -378,6 +410,28 @@ private fun Loading() {
 
 private class Receipt(val ym: YearMonth, val spent: Long, val budget: Long?)
 
+private val ReceiptTooth = 8.dp
+
+/** A receipt: 20 dp top corners, straight sides, and a torn bottom of even teeth (about 14 dp wide, [ReceiptTooth] deep). */
+private object ReceiptShape : androidx.compose.ui.graphics.Shape {
+    override fun createOutline(size: androidx.compose.ui.geometry.Size, layoutDirection: androidx.compose.ui.unit.LayoutDirection, density: androidx.compose.ui.unit.Density): androidx.compose.ui.graphics.Outline {
+        val r = with(density) { 20.dp.toPx() }.coerceAtMost(size.minDimension / 2)
+        val tooth = with(density) { ReceiptTooth.toPx() }
+        val n = (size.width / with(density) { 14.dp.toPx() }).toInt().coerceAtLeast(1)
+        val step = size.width / n
+        val base = size.height - tooth
+        val p = androidx.compose.ui.graphics.Path()
+        p.moveTo(0f, r)
+        p.arcTo(androidx.compose.ui.geometry.Rect(0f, 0f, 2 * r, 2 * r), 180f, 90f, false)
+        p.lineTo(size.width - r, 0f)
+        p.arcTo(androidx.compose.ui.geometry.Rect(size.width - 2 * r, 0f, size.width, 2 * r), 270f, 90f, false)
+        p.lineTo(size.width, base)
+        for (i in n downTo 1) { val x = i * step; p.lineTo(x - step / 2, size.height); p.lineTo(x - step, base) }
+        p.close()
+        return androidx.compose.ui.graphics.Outline.Generic(p)
+    }
+}
+
 /**
  * F17 (canvas 4.20, Home-End-Stack): the torn edge, "You've reached 1 October", then the last 3 months as a
  * stack of receipts. The newest is on top with its total, days and how it did against the budget; the two
@@ -409,37 +463,29 @@ private fun MonthEnd(first: LocalDate, receipts: List<Receipt>, onEarlier: (() -
                     val top = depth == 0
                     val scale = 1f - 0.04f * depth
                     val fill = when (depth) { 0 -> Color.White; 1 -> Color(0xFFFDFDFE); else -> Color(0xFFFAFBFC) }
+                    // 1.0.1 (Rohit): one receipt outline (rounded top, torn bottom) for the shadow, clip and hairline,
+                    // so every card has an edge and the torn bottom is cut clean with no straight line under it.
+                    val shape = ReceiptShape
                     Column(Modifier.fillMaxWidth().offset(y = (30 * i).dp).graphicsLayer { scaleX = scale; scaleY = scale; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f) }
-                        .shadow(if (top) 10.dp else 6.dp, RoundedCornerShape(20.dp, 20.dp, 4.dp, 4.dp), ambientColor = Color(0x3314171C), spotColor = Color(0x3314171C))) {
-                        // 0.12.1 (Rohit): the cards behind get a hairline edge so they don't melt into the grey.
-                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)).background(fill)
-                            .then(if (top) Modifier else Modifier.border(1.dp, Color(0xFFDCE0E6), RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)))
-                            .padding(start = 20.dp, end = 20.dp, top = if (top) 18.dp else 9.dp, bottom = if (top) 16.dp else 40.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                T(monthName(r.ym), if (top) 17 else 13, 600, if (top) L2.ink else L2.t2, ls = -0.01f, modifier = Modifier.weight(1f))
-                                T(Money.whole(r.spent), if (top) 24 else 13, 600, if (top) L2.ink else L2.t2, ls = -0.02f, num = true)
-                            }
-                            if (top) {
-                                Canvas(Modifier.fillMaxWidth().height(1.dp)) {
-                                    drawLine(Color(0xFFD5D9DF), Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())))
-                                }
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                    val days = r.ym.lengthOfMonth()
-                                    T("$days days" + (r.budget?.let { ", budget " + Money.whole(it) } ?: ""), 13, 400, L2.t3, maxLines = 1, modifier = Modifier.weight(1f))
-                                    if (r.budget != null) {
-                                        val d = r.budget - r.spent
-                                        T(Money.whole(kotlin.math.abs(d)) + if (d >= 0) " under" else " over", 13, 600, if (d >= 0) Color(0xFF14804A) else Color(0xFFB42318), num = true)
-                                    }
-                                }
-                            }
+                        .shadow(if (top) 10.dp else 6.dp, shape, ambientColor = Color(0x3314171C), spotColor = Color(0x3314171C))
+                        .clip(shape).background(fill).border(1.dp, if (top) Color(0xFFE2E5EA) else Color(0xFFDCE0E6), shape)
+                        .padding(start = 20.dp, end = 20.dp, top = if (top) 18.dp else 9.dp, bottom = (if (top) 16 else 40).dp + ReceiptTooth), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            T(monthName(r.ym), if (top) 17 else 13, 600, if (top) L2.ink else L2.t2, ls = -0.01f, modifier = Modifier.weight(1f))
+                            T(Money.whole(r.spent), if (top) 24 else 13, 600, if (top) L2.ink else L2.t2, ls = -0.02f, num = true)
                         }
-                        // The receipt's torn bottom edge.
-                        Canvas(Modifier.fillMaxWidth().height(10.dp).offset(y = (-1).dp)) {
-                            val step = 14.dp.toPx(); val path = androidx.compose.ui.graphics.Path()
-                            path.moveTo(0f, 0f); path.lineTo(size.width, 0f); path.lineTo(size.width, 2.dp.toPx())
-                            var x = size.width
-                            while (x > 0f) { path.lineTo((x - step / 2).coerceAtLeast(0f), 9.dp.toPx()); path.lineTo((x - step).coerceAtLeast(0f), 2.dp.toPx()); x -= step }
-                            path.close(); drawPath(path, fill)
+                        if (top) {
+                            Canvas(Modifier.fillMaxWidth().height(1.dp)) {
+                                drawLine(Color(0xFFD5D9DF), Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())))
+                            }
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                val days = r.ym.lengthOfMonth()
+                                T("$days days" + (r.budget?.let { ", budget " + Money.whole(it) } ?: ""), 13, 400, L2.t3, maxLines = 1, modifier = Modifier.weight(1f))
+                                if (r.budget != null) {
+                                    val d = r.budget - r.spent
+                                    T(Money.whole(kotlin.math.abs(d)) + if (d >= 0) " under" else " over", 13, 600, if (d >= 0) Color(0xFF14804A) else Color(0xFFB42318), num = true)
+                                }
+                            }
                         }
                     }
                 }

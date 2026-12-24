@@ -1,6 +1,7 @@
 package app.expenseslog.ui.kit
 
 import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.widthIn
@@ -330,14 +331,23 @@ fun ToastHost(modifier: Modifier = Modifier) {
         kotlinx.coroutines.delay(shown.millis)
         AppToast.current.compareAndSet(shown, null)
     }
-    // The extra distance takes the toast fully past the screen edge, clear of its bottom margin.
-    // A7: rises 200 ms from just above the nav, fading in; leaves the same way.
-    val travel = with(androidx.compose.ui.platform.LocalDensity.current) { 24.dp.roundToPx() }
-    val spec = androidx.compose.animation.core.tween<androidx.compose.ui.unit.IntOffset>(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+    // 1.0.1 (Rohit: "it's instant"): the toast rises 48 dp on a soft spring while it fades in, so it lifts a
+    // touch past its spot and settles back. It leaves quicker, sinking 16 dp as it fades. No scaling (E0).
+    // With animations off it only fades.
+    val calm = app.expenseslog.ui.l2.animationsOff(androidx.compose.ui.platform.LocalContext.current)
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val rise = with(density) { 48.dp.roundToPx() }
+    val sink = with(density) { 16.dp.roundToPx() }
+    val enter = if (calm) androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(150)) else
+        androidx.compose.animation.slideInVertically(androidx.compose.animation.core.spring(dampingRatio = 0.72f, stiffness = 380f, visibilityThreshold = androidx.compose.ui.unit.IntOffset.VisibilityThreshold)) { rise } +
+        androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220, easing = androidx.compose.animation.core.LinearOutSlowInEasing))
+    val outEase = androidx.compose.animation.core.CubicBezierEasing(0.4f, 0f, 1f, 1f)
+    val exit = if (calm) androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(150)) else
+        androidx.compose.animation.slideOutVertically(androidx.compose.animation.core.tween(220, easing = outEase)) { sink } +
+        androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(180, easing = outEase))
     androidx.compose.animation.AnimatedVisibility(
         item != null, modifier.navigationBarsPadding().imePadding().padding(start = 24.dp, end = 24.dp, bottom = if (nav) 14.dp + 68.dp + 12.dp else 16.dp),
-        enter = androidx.compose.animation.slideInVertically(spec) { travel } + androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200)),
-        exit = androidx.compose.animation.slideOutVertically(spec) { travel } + androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(200)),
+        enter = enter, exit = exit,
     ) {
         // B14: one compact pill for every toast, sized to its content and centred, 12 dp above the nav.
         val u = undo

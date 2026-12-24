@@ -52,6 +52,33 @@ object Money {
         }
     }
 
+    /**
+     * 1.0.1 (Rohit): amounts for tight spaces, in Indian units. Under ₹1,000 exact; then K with one decimal
+     * (₹40.5K), L with two (₹1.08L, ₹13L) and Cr with two (₹2.4Cr). Trailing zeros go; ₹99,990 reads ₹1L, not ₹100K.
+     */
+    fun compact(paise: Long): String {
+        val sign = if (paise < 0) "-" else ""
+        val r = abs(paise) / 100.0
+        fun num(v: Double, places: Int): String =
+            java.math.BigDecimal(v).setScale(places, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
+        val units = listOf(Triple(1_00_00_000.0, 2, "Cr"), Triple(1_00_000.0, 2, "L"), Triple(1_000.0, 1, "K"))
+        if (r < 1_000) return sign + "₹" + group(Math.round(r))
+        // Pick the unit after rounding, so a value that rounds up to the next unit is written in it.
+        for ((i, u) in units.withIndex()) {
+            val (div, places, word) = u
+            val shown = java.math.BigDecimal(r / div).setScale(places, java.math.RoundingMode.HALF_UP).toDouble()
+            if (shown >= 1.0) {
+                val up = units.getOrNull(i - 1)
+                if (up != null && shown * div >= up.first) return sign + "₹" + num(shown * div / up.first, up.second) + up.third
+                return sign + "₹" + num(shown, places) + word
+            }
+        }
+        return sign + "₹" + group(Math.round(r))
+    }
+
+    /** Exact whole rupees while they fit in [maxChars] (with ₹ and commas), else [compact]. */
+    fun fit(paise: Long, maxChars: Int): String = whole(paise).let { if (it.length <= maxChars) it else compact(paise) }
+
     /** Parse what was typed on the keypad ("250", "99.5") into paise. */
     fun parse(input: String): Long? {
         if (input.isBlank()) return null

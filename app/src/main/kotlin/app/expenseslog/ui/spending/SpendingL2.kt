@@ -19,6 +19,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.layout.positionInParent
 import kotlinx.coroutines.launch
 import androidx.compose.ui.draw.clip
@@ -37,6 +39,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -153,7 +156,7 @@ internal fun Segmented(items: List<String>, picked: Int, height: Int, size: Int,
     LaunchedEffect(target) {
         if (target == null) return@LaunchedEffect
         if (!placed) { x.snapTo(target.first); w.snapTo(target.second.toFloat()); placed = true }
-        else { launch { x.animateTo(target.first, tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)) }; w.animateTo(target.second.toFloat(), tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)) }
+        else { launch { x.animateTo(target.first, tween(260, easing = androidx.compose.animation.core.FastOutSlowInEasing)) }; w.animateTo(target.second.toFloat(), tween(260, easing = androidx.compose.animation.core.FastOutSlowInEasing)) }
     }
     val density = androidx.compose.ui.platform.LocalDensity.current
     Box(modifier.clip(CircleShape).background(Color(0xFFEEF0F3)).padding(3.dp)) {
@@ -164,7 +167,11 @@ internal fun Segmented(items: List<String>, picked: Int, height: Int, size: Int,
                 val on = i == picked
                 val fg by androidx.compose.animation.animateColorAsState(if (on) pickedColor else L2.t2, tween(200), label = "seg")
                 Box((if (fill) Modifier.weight(1f) else Modifier).height(height.dp).onPlaced { c -> xs[i] = c.positionInParent().x to c.size.width }
-                    .clip(CircleShape).clickable { onPick(i) }.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                    .clip(CircleShape)
+                    // 1.0.1 (Rohit): no ripple. Its grey wash covered the white pill, so the pill seemed to vanish
+                    // and come back; the sliding pill is the feedback.
+                    .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, role = androidx.compose.ui.semantics.Role.Tab) { onPick(i) }
+                    .semantics { selected = on }.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
                     T(s, size, weight, fg, maxLines = 1)
                 }
             }
@@ -406,7 +413,8 @@ private fun MoneyOut(
         }
     }
 
-    Column(Modifier.offset(y = (-6).dp).fillMaxWidth().clip(RoundedCornerShape(32.dp)).background(L2.grey).padding(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+    // 1.0.2 (Spending story): the total and its bars sit on the page, no grey card.
+    Column(Modifier.offset(y = (-4).dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(24.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Box(Modifier.heightIn(min = 32.dp), contentAlignment = Alignment.CenterStart) {
                 if (chip != null) Row(Modifier.height(32.dp).clip(CircleShape).background(L2.ink).clickable { onPick(null); onCat(null) }.padding(start = 14.dp, end = 10.dp).semantics { contentDescription = "Back to the whole period" },
@@ -441,34 +449,62 @@ private fun MoneyOut(
     // 21 Dec story layout (Spending-Week/Month/Year): Where it went, Who you paid most, then the repeats.
     val segs = remember(spends) { spends.groupBy { it.categoryKey }.map { (k, v) -> k to v.sumOf { it.amountPaise } }.sortedByDescending { it.second } }
     if (segs.isEmpty()) return
-    val centreSub: String? = when {
-        pickedUnit != null -> null
-        period == Period.MONTH -> data.sum(a.withDayOfYear(1), minOf(today, a.withDayOfYear(a.lengthOfYear()))).takeIf { it > 0 }?.let { pct(total, it) + " of " + if (a.year == today.year) "this year" else "${a.year}" }
-        period == Period.WEEK -> YearMonth.from(a).let { m -> data.sum(m.atDay(1), minOf(today, m.atEndOfMonth())).takeIf { it > 0 }?.let { pct(total, it) + " of " + if (m == YearMonth.from(today)) "this month" else monthFull(m) } }
-        period == Period.YEAR -> (YearMonth.from(last).monthValue - YearMonth.from(a).monthValue + 1).coerceAtLeast(1).let { Money.whole(total / it) + " a month" }
-        else -> null
+    val months = (YearMonth.from(last).monthValue - YearMonth.from(a).monthValue + 1).coerceAtLeast(1)
+    // 1.0.2: the centre says something new: how many categories, or for a year what an average month costs.
+    val centreBig: String; val centreSub: String
+    if (period == Period.YEAR && pickedUnit == null) { centreBig = Money.compact(total / months); centreSub = "a month" }
+    else { centreBig = "${segs.size}"; centreSub = if (segs.size == 1) "category" else "categories" }
+    val word = when {
+        pickedUnit != null && byMonth -> monthFull(YearMonth.from(pickedUnit.first))
+        pickedUnit != null -> "the day"
+        period == Period.WEEK -> "the week"
+        period == Period.MONTH -> "your " + monthFull(YearMonth.from(a))
+        period == Period.YEAR -> "${a.year}"
+        else -> "these days"
     }
-    Column(Modifier.graphicsLayer { alpha = .4f + .6f * listIn.value }.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(44.dp)) {
-        WhereItWent(segs, total, centreSub) { k -> onCategory(k, ringFrom, ringTo) }
-        WhoYouPaid(spends, total, onOpenTxn)
-        if (pickedUnit == null && (period == Period.MONTH || period == Period.YEAR)) Repeats(data, period == Period.YEAR, a, last, today, total, onOpenTxn)
-        if (byMonth && pickedUnit != null) T("Show ${monthFull(YearMonth.from(pickedUnit.first))} by day", 14, 600, L2.ink, modifier = Modifier.clickable { onMonth(YearMonth.from(pickedUnit.first)) }.padding(vertical = 4.dp).drawUnderline())
+    val unitWord = when { pickedUnit != null && byMonth -> "month"; period == Period.WEEK -> "week"; period == Period.MONTH -> "month"; period == Period.YEAR -> "year"; else -> "period" }
+    val reps = remember(data, last, period, pickedUnit) { if (pickedUnit == null && (period == Period.MONTH || period == Period.YEAR)) findRepeats(data, last) else emptyList() }
+    Column(Modifier.graphicsLayer { alpha = .4f + .6f * listIn.value }.padding(top = 30.dp), verticalArrangement = Arrangement.spacedBy(64.dp)) {
+        WhereItWent(segs, total, centreBig, centreSub, word) { k -> onCategory(k, ringFrom, ringTo) }
+        if (byMonth && pickedUnit != null) T("Show ${monthFull(YearMonth.from(pickedUnit.first))} by day", 14, 600, L2.ink, modifier = Modifier.offset(y = (-40).dp).clickable { onMonth(YearMonth.from(pickedUnit.first)) }.padding(vertical = 4.dp).drawUnderline())
+        if (reps.isEmpty()) EndStrip { WhoYouPaid(spends, total, segs, unitWord, true, onOpenTxn) }
+        else {
+            WhoYouPaid(spends, total, segs, unitWord, false, onOpenTxn)
+            EndStrip { Repeats(reps, period == Period.YEAR, a, last, today, total, onOpenTxn) }
+        }
     }
 }
 
-/** Pie centre: under ₹1,000 exact; under ₹1 lakh to the nearest thousand (₹39K); then lakhs, one decimal only if not .0. */
-internal fun roundedTotal(paise: Long): String {
-    val r = paise / 100.0
-    return when {
-        r < 1_000 -> Money.whole(paise)
-        r < 1_00_000 -> "₹" + Math.round(r / 1_000) + "K"
-        else -> "₹" + "%.1f".format(Locale.ENGLISH, r / 1_00_000).removeSuffix(".0") + "L"
+/** 1.0.2: one sentence that carries on from what came before: ink for the point, grey for the detail. */
+@Composable
+private fun Bridge(text: androidx.compose.ui.text.AnnotatedString) = Text(text, Modifier.fillMaxWidth(),
+    style = TextStyle(fontFamily = Geist, fontSize = 25.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.025).em, lineHeight = 32.sp, color = L2.ink, fontFeatureSettings = TNUM))
+
+private val BridgeGrey = Color(0xFF8E95A2)
+
+/** 1.0.2: the end of Spending, a grey strip with a torn top edge like the receipts at the end of Home. It runs edge to edge and to the bottom. */
+@Composable
+private fun EndStrip(content: @Composable ColumnScope.() -> Unit) {
+    val bg = Color(0xFFF3F5F8)
+    val nav = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    Column(Modifier.layout { m, c ->
+        val side = 22.dp.roundToPx(); val under = (140.dp + nav).roundToPx()
+        val p = m.measure(c.copy(minWidth = c.maxWidth + 2 * side, maxWidth = c.maxWidth + 2 * side))
+        layout(c.maxWidth, (p.height - under).coerceAtLeast(0)) { p.place(-side, 0) }
+    }) {
+        Canvas(Modifier.fillMaxWidth().height(10.dp)) {
+            val step = 13.4.dp.toPx(); val path = androidx.compose.ui.graphics.Path()
+            path.moveTo(0f, size.height); var x = 0f
+            while (x < size.width) { path.lineTo(x + step / 2, 0f); path.lineTo(x + step, size.height); x += step }
+            path.close(); drawPath(path, bg)
+        }
+        Column(Modifier.fillMaxWidth().background(bg).padding(start = 22.dp, end = 22.dp, top = 38.dp, bottom = 170.dp + nav), content = content)
     }
 }
 
 /** Where it went: the 156 dp ring (r96 in a 232 box, stroke 30, small gaps), its centre, and every category. */
 @Composable
-private fun WhereItWent(segs: List<Pair<String, Long>>, total: Long, centreSub: String?, onOpen: (String) -> Unit) {
+private fun WhereItWent(segs: List<Pair<String, Long>>, total: Long, centreBig: String, centreSub: String, word: String, onOpen: (String) -> Unit) {
     // Two or more categories under 3% share one grey "Other" slice; each slice is drawn at least 3% of the circle.
     val small = segs.filter { it.second * 100 < total * 3 }
     val slices: List<Pair<String?, Long>> = if (small.size >= 2) segs.filter { it !in small }.map { it.first as String? to it.second } + (null to small.sumOf { it.second }) else segs.map { it.first as String? to it.second }
@@ -482,8 +518,19 @@ private fun WhereItWent(segs: List<Pair<String, Long>>, total: Long, centreSub: 
     val big = raw.filter { it > minSw }.sum().coerceAtLeast(1f)
     val sweeps = raw.map { if (it <= minSw) minSw else it - boost * it / big }
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        T("Where it went", 22, 600, L2.ink, ls = -0.02f, lh = 1.25f)
-        Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(28.dp)) {
+        // 1.0.2: a sentence in place of the "Where it went" label. One big category is named alone; else the top two, with their dots.
+        val first = segs[0]; val second = segs.getOrNull(1)
+        Bridge(buildAnnotatedString {
+            fun dot(k: String) { withStyle(SpanStyle(color = catColor(k), fontSize = 17.sp)) { append("\u25CF\u00A0") } }
+            if (second == null || first.second * 2 >= total) {
+                append(Catalog.categoryName(first.first) + " took most of it")
+                withStyle(SpanStyle(color = BridgeGrey)) { append(", " + pct(first.second, total) + " of " + word + ".") }
+            } else {
+                append("Most of it went on "); dot(first.first); append(Catalog.categoryName(first.first).replace(" ", "\u00A0")); append(" and "); dot(second.first); append(Catalog.categoryName(second.first).replace(" ", "\u00A0"))
+                withStyle(SpanStyle(color = BridgeGrey)) { append(", " + pct(first.second + second.second, total) + " of " + word + ".") }
+            }
+        })
+        Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(28.dp)) {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(Modifier.padding(vertical = 4.dp).size(156.dp).pointerInput(slices) {
                     detectTapGestures { p ->
@@ -505,8 +552,8 @@ private fun WhereItWent(segs: List<Pair<String, Long>>, total: Long, centreSub: 
                         }
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        T(roundedTotal(total), 24, 600, L2.ink, ls = -0.02f, lh = 1.1f)
-                        if (centreSub != null) T(centreSub, 12, 400, L2.t2, maxLines = 1)
+                        T(centreBig, when { centreBig.length <= 6 -> 24; centreBig.length == 7 -> 22; else -> 20 }, 600, L2.ink, ls = -0.02f, lh = 1.1f, maxLines = 1) // longer amounts step down so they clear the ring
+                        T(centreSub, 12, 400, L2.t2, maxLines = 1)
                     }
                 }
                 if (small.size >= 2) {
@@ -522,7 +569,7 @@ private fun WhereItWent(segs: List<Pair<String, Long>>, total: Long, centreSub: 
                         Box(Modifier.size(36.dp).clip(RoundedCornerShape(12.dp)).background(catSoft(k)), contentAlignment = Alignment.Center) { Icon(iconVector(Catalog.icon(k)), null, tint = app.expenseslog.ui.kit.catInk(k), modifier = Modifier.size(18.dp)) }
                         T(Catalog.categoryName(k), 15, 500, L2.ink, maxLines = 1, modifier = Modifier.weight(1f))
                         T(pct(v, total), 14, 400, L2.t2, align = TextAlign.End, modifier = Modifier.width(44.dp))
-                        T(Money.whole(v), 15, 600, L2.ink, num = true, align = TextAlign.End, maxLines = 1, modifier = Modifier.width(84.dp))
+                        T(Money.fit(v, 10), 15, 600, L2.ink, num = true, align = TextAlign.End, maxLines = 1, modifier = Modifier.width(84.dp))
                     }
                 }
             }
@@ -533,36 +580,63 @@ private fun WhereItWent(segs: List<Pair<String, Long>>, total: Long, centreSub: 
 private fun payeeName(t: TransactionEntity) = t.counterparty?.takeIf { it.isNotBlank() } ?: Ledger.title(t)
 private fun countWord(cat: String, n: Int) = when (cat) { "food", "shopping" -> if (n == 1) "order" else "orders"; "transport" -> if (n == 1) "ride" else "rides"; else -> if (n == 1) "payment" else "payments" }
 
-/** Who you paid most, card A: the top five on a grey card, then See all. */
+/**
+ * Who you paid most (A1, 24 Dec): a sentence that picks up from the top category, then the top 5 on a card,
+ * two lines a row with the share under each amount. Opens to 10 at most; the rest are counted underneath.
+ * [onStrip] when this is the end of the page: the card turns white on the grey strip.
+ */
 @Composable
-private fun WhoYouPaid(spends: List<TransactionEntity>, total: Long, onOpenTxn: (Long) -> Unit) {
+private fun WhoYouPaid(spends: List<TransactionEntity>, total: Long, segs: List<Pair<String, Long>>, unitWord: String, onStrip: Boolean, onOpenTxn: (Long) -> Unit) {
     val people = remember(spends) { spends.groupBy { payeeName(it) }.map { (n, l) -> Triple(n, l, l.sumOf { it.amountPaise }) }.sortedByDescending { it.third } }
     if (people.isEmpty()) return
-    var all by remember(spends) { mutableStateOf(false) }
-    val shown = if (all) people else people.take(5)
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(32.dp)).background(L2.grey).padding(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            T("Who you paid most", 17, 600, L2.ink, modifier = Modifier.weight(1f))
-            T(Money.whole(people.take(5).sumOf { it.third }) + " of " + Money.whole(total), 13, 400, L2.t2, num = true, maxLines = 1)
-        }
-        Column {
+    var open by remember(spends) { mutableStateOf(false) }
+    val top = people.take(10)
+    val shown = if (open) top else top.take(5)
+    val card = if (onStrip) Color.White else L2.grey
+    val tile = if (onStrip) Color(0xFFF3F5F8) else Color.White
+    fun catOf(l: List<TransactionEntity>) = l.groupBy { it.categoryKey }.maxByOrNull { it.value.sumOf { t -> t.amountPaise } }!!.key
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        val p1 = people[0]; val p2 = people.getOrNull(1)
+        val topCat = segs.firstOrNull()?.first
+        val catSpend = segs.firstOrNull()?.second ?: 0L
+        Bridge(buildAnnotatedString {
+            when {
+                p2 == null -> { append("All of it went to " + p1.first); withStyle(SpanStyle(color = BridgeGrey)) { append(".") } }
+                topCat != null && catOf(p1.second) == topCat && p1.third * 2 >= catSpend && segs.size > 1 -> {
+                    append(Catalog.categoryName(topCat) + " was mostly " + p1.first + ".")
+                    withStyle(SpanStyle(color = BridgeGrey)) { append(" With " + p2.first + ", " + pct(p1.third + p2.third, total) + " of the " + unitWord + ".") }
+                }
+                else -> {
+                    append(p1.first + " and " + p2.first + " got the most")
+                    withStyle(SpanStyle(color = BridgeGrey)) { append(", " + pct(p1.third + p2.third, total) + " of the " + unitWord + ".") }
+                }
+            }
+        })
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(card).padding(horizontal = 18.dp, vertical = 4.dp)) {
             shown.forEachIndexed { i, (n, l, v) ->
-                val cat = l.groupBy { it.categoryKey }.maxByOrNull { it.value.size }!!.key
+                val cat = catOf(l)
+                val count = "${l.size} ${countWord(cat, l.size)}"
                 if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFE3E5EA)))
-                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { if (l.size == 1) onOpenTxn(l.first().id) }.semantics(mergeDescendants = true) { contentDescription = "$n, ${Catalog.categoryName(cat)}, ${l.size} ${countWord(cat, l.size)}, ${Money.whole(v)}" },
+                Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).clickable { onOpenTxn(l.maxByOrNull { it.amountPaise }!!.id) }.padding(vertical = 10.dp)
+                    .semantics(mergeDescendants = true) { contentDescription = "$n, ${Catalog.categoryName(cat)}, $count, ${Money.whole(v)}, ${pct(v, total)} of the $unitWord" },
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Box(Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(Color.White), contentAlignment = Alignment.Center) { Icon(iconVector(Catalog.icon(cat)), null, tint = app.expenseslog.ui.kit.catInk(cat), modifier = Modifier.size(16.dp)) }
-                    Row(Modifier.weight(1f), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        T(n, 15, 500, L2.ink, maxLines = 1, modifier = Modifier.weight(1f, fill = false)); T("${l.size} ${countWord(cat, l.size)}", 13, 400, L2.t2, maxLines = 1)
+                    Box(Modifier.size(36.dp).clip(RoundedCornerShape(12.dp)).background(tile), contentAlignment = Alignment.Center) { Icon(iconVector(Catalog.icon(cat)), null, tint = app.expenseslog.ui.kit.catInk(cat), modifier = Modifier.size(18.dp)) }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        T(n, 15, 500, L2.ink, maxLines = 1); T(Catalog.categoryName(cat) + " · " + count, 13, 400, L2.t2, maxLines = 1)
                     }
-                    T(Money.whole(v), 15, 600, L2.ink, num = true)
+                    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        T(Money.fit(v, 9), 15, 600, L2.ink, num = true); T(pct(v, total), 13, 400, L2.t2)
+                    }
                 }
             }
         }
-        if (people.size > 5) Row(Modifier.padding(top = 6.dp).fillMaxWidth().heightIn(min = 44.dp).clip(CircleShape).background(Color.White).clickable { all = !all },
+        if (top.size > 5) Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(CircleShape).background(card).clickable { open = !open }.semantics { contentDescription = if (open) "Show the top 5" else "Show ${top.size - 5} more" },
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-            T(if (all) "Show the top 5" else "See all ${people.size} you paid", 14, 600, L2.ink); Spacer(Modifier.width(4.dp)); Chev(down = !all, tint = L2.ink)
+            T(if (open) "Show the top 5" else "Show ${top.size - 5} more", 15, 600, L2.ink); Spacer(Modifier.width(6.dp)); Chev(down = !open, tint = L2.t4)
         }
+        val others = people.size - shown.size
+        if (others > 0) T("$others " + (if (others == 1) "other got " else "others got ") + Money.whole(total - shown.sumOf { it.third }) + if (others == 1) "." else " between them.",
+            13, 400, Color(0xFF6B7280), align = TextAlign.Center, modifier = Modifier.fillMaxWidth().offset(y = (-4).dp))
     }
 }
 
@@ -589,8 +663,7 @@ private fun findRepeats(data: SpendData, upTo: LocalDate): List<Repeat> {
 
 /** "₹4,296 goes out every month, before anything else.": a split bar, the next repeat, See all. */
 @Composable
-private fun Repeats(data: SpendData, year: Boolean, a: LocalDate, last: LocalDate, today: LocalDate, total: Long, onOpenTxn: (Long) -> Unit) {
-    val reps = remember(data, last) { findRepeats(data, last) }
+private fun Repeats(reps: List<Repeat>, year: Boolean, a: LocalDate, last: LocalDate, today: LocalDate, total: Long, onOpenTxn: (Long) -> Unit) {
     if (reps.isEmpty()) return
     val sum = reps.sumOf { it.amount }
     val monthTotal = if (year) total / (YearMonth.from(last).monthValue - YearMonth.from(a).monthValue + 1).coerceAtLeast(1) else total
@@ -600,7 +673,7 @@ private fun Repeats(data: SpendData, year: Boolean, a: LocalDate, last: LocalDat
     var all by remember(reps) { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            T(Money.whole(sum) + " goes out every month, before anything else.", 22, 600, L2.ink, ls = -0.02f, lh = 1.25f)
+            Bridge(buildAnnotatedString { append(Money.whole(sum) + " leaves on its own every month"); withStyle(SpanStyle(color = BridgeGrey)) { append(", before you spend a rupee.") } })
             T("${reps.size} payment" + (if (reps.size == 1) " repeats" else "s repeat") + ". That leaves " + Money.whole(rest) + " for everything else" + (if (year) " in an average month." else "."), 15, 400, L2.t2, lh = 1.5f)
         }
         Column {
@@ -614,9 +687,9 @@ private fun Repeats(data: SpendData, year: Boolean, a: LocalDate, last: LocalDat
             val upcoming = reps.filter { !it.next.isBefore(today) }.minByOrNull { it.next }
             val list = if (all) reps.sortedBy { it.next } else listOfNotNull(upcoming ?: reps.first())
             list.forEachIndexed { i, r ->
-                Box(Modifier.padding(top = if (i == 0) 14.dp else 0.dp).fillMaxWidth().height(1.dp).background(L2.line))
+                Box(Modifier.padding(top = if (i == 0) 14.dp else 0.dp).fillMaxWidth().height(1.dp).background(Color(0xFFE3E5EA)))
                 Row(Modifier.fillMaxWidth().clickable { onOpenTxn(r.last.id) }.padding(top = 16.dp, bottom = if (all) 14.dp else 0.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(L2.grey), contentAlignment = Alignment.Center) { Icon(iconVector(Catalog.icon(r.last.categoryKey)), null, tint = L2.ink, modifier = Modifier.size(19.dp)) }
+                    Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(Color.White), contentAlignment = Alignment.Center) { Icon(iconVector(Catalog.icon(r.last.categoryKey)), null, tint = L2.ink, modifier = Modifier.size(19.dp)) }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         T(r.name, 16, 600, L2.ink, ls = -0.01f, maxLines = 1)
                         T(if (!r.next.isBefore(today)) "Next one, on " + dShort(r.next) else "Last one, on " + dShort(Ledger.day(r.last)), 13, 400, L2.t3)
@@ -625,7 +698,7 @@ private fun Repeats(data: SpendData, year: Boolean, a: LocalDate, last: LocalDat
                 }
             }
         }
-        if (reps.size > 1) Row(Modifier.padding(top = 4.dp).fillMaxWidth().height(48.dp).clip(CircleShape).background(L2.grey).clickable { all = !all }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+        if (reps.size > 1) Row(Modifier.padding(top = 4.dp).fillMaxWidth().height(48.dp).clip(CircleShape).background(Color.White).clickable { all = !all }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
             T(if (all) "Show less" else "See all ${reps.size} repeats", 15, 600, L2.ink); Spacer(Modifier.width(6.dp)); Chev(down = !all, tint = L2.ink)
         }
     }
