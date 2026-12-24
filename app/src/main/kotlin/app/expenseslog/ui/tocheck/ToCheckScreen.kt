@@ -82,9 +82,9 @@ fun ToCheckScreen(vm: KharchaViewModel, pending: List<TransactionEntity>, manual
     val usage = remember(all) { all.filter { it.subcategoryKey != null && it.categoryKey != "uncategorized" && !it.isCredit }.groupingBy { it.categoryKey to it.subcategoryKey!! }.eachCount().entries.sortedByDescending { it.value }.map { it.key } }
     fun undo(h: Handled) { handled.remove(h); vm.undo(h.t.id) }
     fun toast(h: Handled) {
-        val what = if (h.no) "Not a spend" else "Approved"
-        val path = if (h.no) "" else ", " + (h.saved ?: Catalog.categoryName(h.t.categoryKey) + (Catalog.subName(h.t.subcategoryKey)?.let { " › $it" } ?: ""))
-        app.expenseslog.ui.kit.AppToast.showUndo("$what, " + Ledger.title(h.t) + " " + Money.whole(h.t.amountPaise) + path, 4500) { undo(h) }
+        // 24 Dec: one short line, the amount and what happened. The card already showed who and where.
+        val amount = Money.whole(h.t.amountPaise)
+        app.expenseslog.ui.kit.AppToast.showUndo(if (h.no) "$amount · Not a spend" else "Saved $amount") { undo(h) }
     }
     fun approve(t: TransactionEntity) { val h = Handled(t, false, null); handled.add(0, h); vm.approve(t.id, t.categoryKey, t.subcategoryKey, false); toast(h) }
     fun no(t: TransactionEntity) { val h = Handled(t, true, null); handled.add(0, h); vm.notSpending(t.id, LedgerRepository.NotSpending.NOT_EXPENSE, false); toast(h) }

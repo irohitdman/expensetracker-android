@@ -271,7 +271,7 @@ class MainActivity : FragmentActivity() {
                 promptUp.value = false
                 when (code) {
                     BiometricPrompt.ERROR_NEGATIVE_BUTTON -> onPin()
-                    BiometricPrompt.ERROR_LOCKOUT, BiometricPrompt.ERROR_LOCKOUT_PERMANENT -> { AppToast.show("Too many tries. Use your PIN.", long = true); onPin() }
+                    BiometricPrompt.ERROR_LOCKOUT, BiometricPrompt.ERROR_LOCKOUT_PERMANENT -> { AppToast.show("Too many tries. Use your PIN", long = true); onPin() }
                     BiometricPrompt.ERROR_NO_BIOMETRICS, BiometricPrompt.ERROR_HW_NOT_PRESENT, BiometricPrompt.ERROR_HW_UNAVAILABLE,
                     BiometricPrompt.ERROR_NO_DEVICE_CREDENTIAL, BiometricPrompt.ERROR_SECURITY_UPDATE_REQUIRED -> onPin()
                     BiometricPrompt.ERROR_CANCELED ->
@@ -812,7 +812,7 @@ private fun LockGate(activity: MainActivity, lockMode: String, onUnlocked: () ->
             }
         }
         VGap(6.dp)
-        app.expenseslog.ui.l2.L2Button("Use phone screen lock") { forgot = false; activity.askScreenLock({ AppToast.show("This phone has no screen lock set up.", long = true) }) { prefs.pinFails = 0; prefs.pinWaitUntil = 0; onForgot() } }
+        app.expenseslog.ui.l2.L2Button("Use phone screen lock") { forgot = false; activity.askScreenLock({ AppToast.show("No screen lock on this phone", long = true) }) { prefs.pinFails = 0; prefs.pinWaitUntil = 0; onForgot() } }
         app.expenseslog.ui.l2.L2Button("Cancel", app.expenseslog.ui.l2.L2Btn.TEXT, 48) { forgot = false }
     } } }
 }

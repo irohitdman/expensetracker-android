@@ -23,8 +23,8 @@ android {
         applicationId = "com.monkeylabs.expensetracker"
         minSdk = 26
         targetSdk = 36
-        versionCode = 38
-        versionName = "0.12.2"
+        versionCode = 40
+        versionName = "1.0.0"
     }
 
     signingConfigs {

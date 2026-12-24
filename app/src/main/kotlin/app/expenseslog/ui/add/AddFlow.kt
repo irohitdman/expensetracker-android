@@ -218,7 +218,7 @@ fun AddFlow(day: LocalDate, recent: List<TransactionEntity>, vm: KharchaViewMode
             Box(Modifier.align(Alignment.BottomCenter)) {
                 app.expenseslog.ui.l2.TxFooter(if (ok) null else if (income) (if (sub == null) "Pick a type to save." else "Pick where it came in to save.") else if (cat != null) "Pick a subcategory to save." else "Pick a category to save.", null, "Save", ok) {
                     vm.addManualTitled(paise, income, if (income) (cat ?: "income") else cat!!, sub, title.trim().ifEmpty { null }, note.trim(), at, mode, account) { id ->
-                        app.expenseslog.ui.kit.AppToast.showUndo("Saved " + Money.format(paise)) { vm.deleteManual(id) }
+                        app.expenseslog.ui.kit.AppToast.showUndo("Saved " + Money.whole(paise)) { vm.deleteManual(id) }
                     }
                     onClose()
                 }
