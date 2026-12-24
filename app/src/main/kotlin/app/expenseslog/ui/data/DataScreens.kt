@@ -181,7 +181,7 @@ fun ExportScreen(
         if (uri == null) { busy = false; return@rememberLauncherForActivityResult }
         scope.launch {
             val sheets = runCatching { context.contentResolver.openOutputStream(uri)!!.use { writeTo(it) } }.getOrNull()
-            if (sheets == null) { busy = false; AppToast.show("Couldn't save the file. Try another place.", long = true); return@launch }
+            if (sheets == null) { busy = false; AppToast.show("Couldn't save. Try another place.", long = true); return@launch }
             val size = runCatching { context.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize } ?: 0L }.getOrDefault(0L)
             finish(whereLabel(uri), uri, sheets, size)
         }
@@ -211,7 +211,7 @@ fun ExportScreen(
                 val f = java.io.File(dir, fileName)
                 val n = runCatching { f.outputStream().use { writeTo(it) } }.getOrNull()
                 busy = false
-                if (n == null) { AppToast.show("Couldn't make the file.", long = true); return@launch }
+                if (n == null) { AppToast.show("Couldn't make the file", long = true); return@launch }
                 val uri = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".files", f)
                 context.startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND).setType(mime)
                     .putExtra(android.content.Intent.EXTRA_STREAM, uri).addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION), "Send $fileName"))
@@ -332,8 +332,8 @@ fun BackupScreen(onBack: () -> Unit) {
                 app.prefs.lastBackupMillis = System.currentTimeMillis()
                 app.prefs.lastBackupWhere = whereLabel(uri)
                 lastAt = app.prefs.lastBackupMillis; lastWhere = app.prefs.lastBackupWhere
-                AppToast.show("Backed up ${it.transactions} transactions", long = true)
-            }.onFailure { AppToast.show("Couldn't save the backup. Try another place.", long = true) }
+                AppToast.show("Backed up", long = true)
+            }.onFailure { AppToast.show("Backup failed. Try another place.", long = true) }
         }
     }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? -> if (uri != null) restoreUri = uri }
@@ -342,7 +342,7 @@ fun BackupScreen(onBack: () -> Unit) {
     val authLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
         val block = pendingToken; pendingToken = null
         val token = runCatching { com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(context).getAuthorizationResultFromIntent(res.data).accessToken }.getOrNull()
-        if (token != null && block != null) scope.launch { block(token) } else { pendingDrive = false; AppToast.show("Google Drive wasn't allowed.", long = true) }
+        if (token != null && block != null) scope.launch { block(token) } else { pendingDrive = false; AppToast.show("Drive access not given", long = true) }
     }
 
     // Google Drive backup (12.7–12.11).
@@ -356,11 +356,11 @@ fun BackupScreen(onBack: () -> Unit) {
         busy = true
         val r = runCatching { DriveBackup.upload(context, token, pw) }
         pw.fill(' '); busy = false
-        r.onSuccess { lastAt = app.prefs.lastBackupMillis; lastWhere = app.prefs.lastBackupWhere; driveToast("Backed up to Google Drive") }
-            .onFailure { driveToast("Couldn't reach Google Drive. It will try again later.") }
+        r.onSuccess { lastAt = app.prefs.lastBackupMillis; lastWhere = app.prefs.lastBackupWhere; driveToast("Backed up to Drive") }
+            .onFailure { driveToast("Couldn't reach Drive. Will retry.") }
     }
     fun withToken(block: suspend (String) -> Unit) = scope.launch {
-        val auth = runCatching { DriveBackup.authorize(context) }.getOrElse { driveToast("Google sign-in isn't available on this phone."); return@launch }
+        val auth = runCatching { DriveBackup.authorize(context) }.getOrElse { driveToast("Google sign-in not available"); return@launch }
         val token = auth.accessToken
         if (token != null) block(token)
         else auth.pendingIntent?.let { pendingToken = block; authLauncher.launch(androidx.activity.result.IntentSenderRequest.Builder(it.intentSender).build()) }
@@ -412,7 +412,7 @@ fun BackupScreen(onBack: () -> Unit) {
 
     if (restoreChoice) KSheet({ restoreChoice = false }) { CanvasSized { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         CSheetHead("Restore", "Your passphrase opens it. Nothing changes until you confirm.") { restoreChoice = false }
-        CRadio("From Google Drive", "Your latest Drive backup", false, { restoreChoice = false; withToken { token -> val r = DriveBackup.latest(token); if (r == null) driveToast("No backup in your Drive yet.") else restoreUri = android.net.Uri.fromFile(DriveBackup.download(context, token, r)) } })
+        CRadio("From Google Drive", "Your latest Drive backup", false, { restoreChoice = false; withToken { token -> val r = DriveBackup.latest(token); if (r == null) driveToast("No backup on Drive yet") else restoreUri = android.net.Uri.fromFile(DriveBackup.download(context, token, r)) } })
         CRadio("From a file", "A .kharcha backup you saved", false, { restoreChoice = false; pick.launch(arrayOf("*/*")) }, divider = false)
     } } }
     if (drivePassword) {
@@ -434,7 +434,7 @@ fun BackupScreen(onBack: () -> Unit) {
         RestoreSheet(uri, now, onClose = { restoreUri = null }) {
             restoreUri = null
             lastAt = app.prefs.lastBackupMillis + 1 // refresh counts
-            AppToast.show("Restored. Newer bank SMS are being added back.", long = true)
+            AppToast.show("Restored", long = true)
         }
     }
 }
@@ -857,13 +857,13 @@ fun OnbBackupScreen(onDone: () -> Unit) {
     var token by remember { mutableStateOf<String?>(null) }
     val auth = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
         token = runCatching { com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(context).getAuthorizationResultFromIntent(res.data).accessToken }.getOrNull()
-        if (token != null) sheet = true else AppToast.show("Google Drive wasn't allowed.", long = true)
+        if (token != null) sheet = true else AppToast.show("Drive access not given", long = true)
     }
     val I = L2I
     OnbStep(I.cloud, "Keep a backup?", "If you change or lose this phone, a backup brings your spends back.",
         "Back up to Google Drive" to {
             scope.launch {
-                val a = runCatching { DriveBackup.authorize(context) }.getOrElse { AppToast.show("Google sign-in isn't available on this phone.", long = true); return@launch }
+                val a = runCatching { DriveBackup.authorize(context) }.getOrElse { AppToast.show("Google sign-in not available", long = true); return@launch }
                 token = a.accessToken
                 if (token != null) sheet = true else a.pendingIntent?.let { auth.launch(androidx.activity.result.IntentSenderRequest.Builder(it.intentSender).build()) }
             }

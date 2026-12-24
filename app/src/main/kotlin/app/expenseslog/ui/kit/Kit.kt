@@ -347,7 +347,7 @@ fun ToastHost(modifier: Modifier = Modifier) {
                 .clip(shape).background(Color(0xEB14171C)).padding(start = 18.dp, end = if (u != null) 4.dp else 18.dp)
                 .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically) {
             Text(text, style = androidx.compose.ui.text.TextStyle(fontFamily = app.expenseslog.ui.theme.Geist, fontSize = androidx.compose.ui.unit.TextUnit(14f, androidx.compose.ui.unit.TextUnitType.Sp), fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),
-                color = Color.White, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).padding(vertical = 6.dp))
+                color = Color.White, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).padding(vertical = 6.dp))
             if (u != null) Box(Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).clip(KShape.pill).clickable { AppToast.dismiss(); u() }.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
                 Text(action, maxLines = 1, style = androidx.compose.ui.text.TextStyle(fontFamily = app.expenseslog.ui.theme.Geist, fontSize = androidx.compose.ui.unit.TextUnit(14f, androidx.compose.ui.unit.TextUnitType.Sp), fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = Color.White.copy(alpha = .8f))
             }

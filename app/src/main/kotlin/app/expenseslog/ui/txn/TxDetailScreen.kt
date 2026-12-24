@@ -203,8 +203,8 @@ fun TxDetailScreen(id: Long, vm: KharchaViewModel, openCategory: Boolean, onBack
     fun saveAndAsk() {
         val key = t.payeeKey; val others = payeeCount - 1; val to = newName
         save()
-        if (to != null && key != null && others > 0) AppToast.showAction("Saved. Rename the other $others from $title0 too?", "Rename all") {
-            vm.renameOthers(key, to) { old -> AppToast.showUndo("Renamed all ${others + 1} to $to") { vm.restoreTitles(old.filter { it.id != t.id }) } }
+        if (to != null && key != null && others > 0) AppToast.showAction("Rename the other $others too?", "Rename all") {
+            vm.renameOthers(key, to) { old -> AppToast.showUndo("Renamed ${others + 1} spends") { vm.restoreTitles(old.filter { it.id != t.id }) } }
         } else AppToast.show("Saved")
     }
     fun goBack() { if (dirty) sheet = "discard" else onBack() }
@@ -268,16 +268,16 @@ fun TxDetailScreen(id: Long, vm: KharchaViewModel, openCategory: Boolean, onBack
                 hintLink = if (!ready || t.payeeKey == null) null else if (always) "Just this once" else "Every time", onHintLink = { always = !always },
                 onSecondary = {
                     vm.notSpending(t.id, NotSpending.NOT_EXPENSE, false)
-                    AppToast.showUndo("Not a spend · " + name + " " + Money.whole(amount)) { vm.undo(t.id) }
+                    AppToast.showUndo(Money.whole(amount) + " · Not a spend") { vm.undo(t.id) }
                     onBack()
-                }) { save(); vm.approve(t.id, pickCat!!, pickSub, always); AppToast.showUndo("Saved " + Money.whole(amount) + " at " + name) { vm.undo(t.id) }; onBack() }
+                }) { save(); vm.approve(t.id, pickCat!!, pickSub, always); AppToast.showUndo("Saved " + Money.whole(amount)) { vm.undo(t.id) }; onBack() }
             else app.expenseslog.ui.l2.TxFooter(if (name.isBlank()) "No title: it shows as $title0" else if (dirty) "You have changes that aren’t saved" else "No changes yet", null, "Save", dirty) { saveAndAsk(); onBack() }
         }
     }
 
     if (pickDate) DateTimePick(at, true, { pickDate = false }) { at = it }
 
-    fun saveCategory(cat: String, sub: String?, applyTo: ApplyTo) { vm.recategorize(t.id, cat, sub, applyTo); AppToast.show("Saved as " + Catalog.label(cat, sub)) }
+    fun saveCategory(cat: String, sub: String?, applyTo: ApplyTo) { vm.recategorize(t.id, cat, sub, applyTo); AppToast.show("Category changed") }
     when (sheet) {
         "amount" -> app.expenseslog.ui.l2.AmountSheet(name.ifBlank { title0 }, name.ifBlank { title0 } + " · " + whenText(at), amount, smsAmount, onSave = { amount = it; sheet = null }) { sheet = null }
         "mode" -> app.expenseslog.ui.payment.ChangeModeSheet(vm, t) { sheet = null }
@@ -288,8 +288,8 @@ fun TxDetailScreen(id: Long, vm: KharchaViewModel, openCategory: Boolean, onBack
             else { saveCategory(cat, sub, if (t.payeeKey != null) ApplyTo.THIS_AND_FUTURE else ApplyTo.ONLY_THIS); sheet = null }
         }
         "applyto" -> pendingPick?.let { (cat, sub) -> ApplyToSheet(t, cat, sub, payeeCount - 1, onClose = { sheet = null }) { a -> saveCategory(cat, sub, a); sheet = null } }
-        "split" -> SplitSheet(t, onClose = { sheet = null }) { parts -> vm.split(t.id, parts); sheet = null; AppToast.show("Split into ${parts.size} parts"); onBack() }
-        "notspending" -> NotSpendingSheet(t, onClose = { sheet = null }) { kind, remember -> vm.notSpending(t.id, kind, remember); sheet = null; AppToast.show("Won't count in your totals" + if (remember) ". Rule saved." else "") }
+        "split" -> SplitSheet(t, onClose = { sheet = null }) { parts -> vm.split(t.id, parts); sheet = null; AppToast.show("Split in ${parts.size}"); onBack() }
+        "notspending" -> NotSpendingSheet(t, onClose = { sheet = null }) { kind, remember -> vm.notSpending(t.id, kind, remember); sheet = null; AppToast.show("Marked Not a spend") }
         "menu" -> KSheet({ sheet = null }) { CanvasSized { Column {
             // BUG-009 (7.5 menu): heading, icons and dividers share the sheet's one left edge.
             T(name + " · " + Money.whole(amount) + " · " + whenText(at), 13, 400, Color(0xFF6B7280), modifier = Modifier.padding(top = 4.dp, bottom = 4.dp))
@@ -297,7 +297,7 @@ fun TxDetailScreen(id: Long, vm: KharchaViewModel, openCategory: Boolean, onBack
             else MenuRow(L.CircleSlash, "Not a spend", sub = "A transfer, card bill or refund", top = false) { sheet = "notspending" }
             MenuRow(L.Copy2, "Duplicate", sub = "Adds a copy dated today") {
                 sheet = null
-                vm.duplicate(t) { copy -> AppToast.showUndo("Copy added for today") { vm.deleteManual(copy) } }
+                vm.duplicate(t) { copy -> AppToast.showUndo("Copy added") { vm.deleteManual(copy) } }
             }
             MenuRow(L.CallSplit, "Split", sub = "Across two or more categories") { sheet = "split" }
             MenuRow(L.Trash, "Delete", Color(0xFFB42318)) { sheet = "delete" }
@@ -313,7 +313,7 @@ fun TxDetailScreen(id: Long, vm: KharchaViewModel, openCategory: Boolean, onBack
             }
             androidx.compose.material3.Text(body, Modifier.clickable { sheet = "notspending" }, color = X.t2, style = androidx.compose.ui.text.TextStyle(fontFamily = app.expenseslog.ui.theme.Geist, fontSize = 15.sp, lineHeight = 22.sp))
             Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.fillMaxWidth().height(56.dp).clip(CircleShape).background(Color(0xFFB42318)).clickable { sheet = null; vm.softDelete(t.id); AppToast.showUndo("Deleted " + Money.format(amount) + " at " + name) { vm.restore(t) }; onBack() }, contentAlignment = Alignment.Center) { T("Delete", 16, 600, Color.White) }
+                Box(Modifier.fillMaxWidth().height(56.dp).clip(CircleShape).background(Color(0xFFB42318)).clickable { sheet = null; vm.softDelete(t.id); AppToast.showUndo("Deleted " + Money.whole(amount)) { vm.restore(t) }; onBack() }, contentAlignment = Alignment.Center) { T("Delete", 16, 600, Color.White) }
                 app.expenseslog.ui.l2.L2Button("Keep it", app.expenseslog.ui.l2.L2Btn.TEXT, height = 48) { sheet = null }
             }
         } } }

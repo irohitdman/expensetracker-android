@@ -113,13 +113,13 @@ fun CategoriesScreen(vm: KharchaViewModel, onBack: () -> Unit, onOpen: (String) 
     }
     if (creating) NewCategorySheet(onClose = { creating = false }) { name, icon, color, subs ->
         vm.createCategory(name, icon, color, subs); creating = false; flash = name
-        AppToast.show("Added $name. You can pick it when you add a spend.")
+        AppToast.show("Added $name")
     }
     editing?.let { k -> Catalog.get(k)?.let { c ->
         CategoryForm(c, { editing = null }, onSave = { name, icon, color, new, gone -> vm.editCategory(k, name, icon, color, new, gone); editing = null; flash = name; AppToast.show("Saved $name") },
             onHide = {
                 editing = null; vm.setHidden(k, !c.hidden)
-                if (c.hidden) AppToast.show("${c.name} is back") else AppToast.showUndo("${c.name} is hidden. Past spends keep it.") { vm.setHidden(k, false) }
+                if (c.hidden) AppToast.show("${c.name} is back") else AppToast.showUndo("${c.name} hidden") { vm.setHidden(k, false) }
             }, onSubs = { editing = null; onOpen(k) })
     } }
 }
